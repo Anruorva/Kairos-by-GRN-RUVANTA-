@@ -1,0 +1,50 @@
+/* ==========================================================================
+   Kairos ✦ | GRN RUVANTA® — Editorial Design System Tokens
+   "Time with intention."
+   ========================================================================== */
+
+:root {
+  /* Core Brand Palette (GRN Ruvanta) */
+  --bg-canvas: #F6F4EC;        /* Papel Crema Editorial */
+  --bg-card: #FFFFFF;          /* Blanco Puro */
+  --brand-primary: #1554D6;    /* Azul Ruvanta */
+  --brand-secondary: #0B1E42;  /* Azul Marino Profundo */
+  --text-main: #1C1B18;        /* Carbón Tipográfico */
+  --accent-gold: #E5A93C;      /* Dorado Destello — ✦, prioridades y logros */
+
+  /* Derived Editorial Neutrals & Tints */
+  --bg-canvas-deep: #EDE9DC;
+  --bg-paper-soft: #FAF9F4;
+  --text-muted: #5C5950;
+  --text-subtle: #8C887D;
+  --border-hairline: rgba(28, 27, 24, 0.1);
+  --border-medium: rgba(28, 27, 24, 0.16);
+  --border-navy: rgba(11, 30, 66, 0.14);
+
+  /* Brand Soft Surfaces */
+  --brand-primary-soft: rgba(21, 84, 214, 0.09);
+  --brand-primary-hover: #1044B2;
+  --brand-secondary-soft: rgba(11, 30, 66, 0.07);
+  --accent-gold-soft: rgba(229, 169, 60, 0.16);
+  --accent-gold-deep: #B8801C;
+
+  /* Typography Scale */
+  --font-display: 'Montserrat', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-serif: 'Playfair Display', Georgia, 'Times New Roman', serif;
+
+  /* Elevation & Depth */
+  --shadow-editorial: 0 1px 2px rgba(11, 30, 66, 0.05), 0 8px 24px -10px rgba(11, 30, 66, 0.08);
+  --shadow-card: 0 1px 2px rgba(28, 27, 24, 0.04), 0 4px 14px -4px rgba(11, 30, 66, 0.06);
+  --shadow-lifted: 0 16px 36px -12px rgba(11, 30, 66, 0.22), 0 4px 12px -2px rgba(28, 27, 24, 0.08);
+
+  /* Radii & Motion */
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Safe-area helpers for Mobile PWA */
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-top: env(safe-area-inset-top, 0px);
+}

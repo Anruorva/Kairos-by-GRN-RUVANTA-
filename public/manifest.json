@@ -1,0 +1,66 @@
+{
+  "id": "./",
+  "name": "Kairos ✦ | GRN RUVANTA®",
+  "short_name": "Kairos ✦",
+  "description": "Time with intention. Editorial planner, weekly notebook, draggable note board & Pomodoro focus studio by GRN RUVANTA®.",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F6F4EC",
+  "theme_color": "#0B1E42",
+  "categories": ["productivity", "lifestyle", "utilities"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Calendario Mensual",
+      "short_name": "Calendario",
+      "description": "Abrir calendario y panel Hoy",
+      "url": "./#calendar"
+    },
+    {
+      "name": "Agenda Semanal",
+      "short_name": "Semana",
+      "description": "Abrir cuaderno semanal",
+      "url": "./#week"
+    },
+    {
+      "name": "Tablero de Notas",
+      "short_name": "Tablero",
+      "description": "Abrir tablero interactivo",
+      "url": "./#board"
+    },
+    {
+      "name": "Modo Enfoque",
+      "short_name": "Enfoque",
+      "description": "Iniciar sesión Pomodoro",
+      "url": "./#focus"
+    }
+  ]
+}
