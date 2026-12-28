@@ -363,19 +363,30 @@ export default function App() {
       {/* Desktop Left Editorial Sidebar */}
       <aside className="hidden lg:flex lg:w-[272px] lg:flex-col lg:fixed lg:inset-y-0 bg-[#0B1E42] text-[#F6F4EC] border-r border-white/10 z-30">
         {/* Brand Header */}
-        <div className="px-6 pt-7 pb-6 border-b border-white/10">
-          <div className="flex items-center gap-2">
-            <span className="font-display text-lg font-bold tracking-tight text-white">
-              Kairos <span className="text-[#E5A93C]">✦</span>
-            </span>
-            <span className="text-white/30 font-light">|</span>
-            <span className="font-display text-[11px] font-bold tracking-[0.14em] text-white/85 uppercase">
-              GRN RUVANTA®
-            </span>
+        <div className="px-5 pt-6 pb-5 border-b border-white/10">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#F6F4EC] p-1.5 shadow-sm ring-1 ring-[#E5A93C]/35">
+              <img
+                src="./brand/kairos-mark.png"
+                alt="Kairos ✦"
+                className="h-full w-full object-contain"
+              />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="font-display text-[15px] font-bold tracking-tight text-white">
+                  Kairos <span className="text-[#E5A93C]">✦</span>
+                </span>
+                <span className="text-white/30 font-light">|</span>
+                <span className="font-display text-[10px] font-bold tracking-[0.12em] text-white/85 uppercase">
+                  GRN RUVANTA®
+                </span>
+              </div>
+              <p className="mt-0.5 font-serif italic text-[11px] text-[#F6F4EC]/65">
+                Time with intention.
+              </p>
+            </div>
           </div>
-          <p className="mt-1.5 font-serif italic text-xs text-[#F6F4EC]/65">
-            Time with intention.
-          </p>
         </div>
 
         {/* Main Navigation */}
@@ -458,8 +469,8 @@ export default function App() {
           </div>
         )}
 
-        {/* Sidebar Footer: PWA Install & Storage Backup Controls */}
-        <div className="px-4 py-4 border-t border-white/10 space-y-2.5">
+        {/* Sidebar Footer: GRN RUVANTA® Signature, PWA Install & Storage Controls */}
+        <div className="px-4 py-4 border-t border-white/10 space-y-3">
           {installPromptEvent && (
             <button
               id="pwa-install-btn-desktop"
@@ -471,6 +482,23 @@ export default function App() {
               Instalar PWA
             </button>
           )}
+
+          {/* Official GRN RUVANTA® Brand Badge */}
+          <div className="flex items-center justify-between gap-2.5 rounded-xl bg-[#F6F4EC] px-3 py-2.5 shadow-sm">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <img
+                src="./brand/grn-ruvanta-mark.png"
+                alt="GRN Ruvanta"
+                className="h-6 w-6 shrink-0 object-contain"
+              />
+              <img
+                src="./brand/grn-ruvanta-wordmark.png"
+                alt="GRN RUVANTA®"
+                className="h-3.5 w-auto max-w-[140px] object-contain"
+              />
+            </div>
+            <span className="text-xs text-[#E5A93C] font-bold shrink-0">✦</span>
+          </div>
 
           <div className="flex items-center justify-between px-1 text-[11px] text-white/55">
             <span className="inline-flex items-center gap-1.5">
@@ -524,24 +552,33 @@ export default function App() {
       />
 
       {/* Mobile Top Header */}
-      <header className="lg:hidden sticky top-0 z-30 bg-[#0B1E42]/95 backdrop-blur-md text-[#F6F4EC] border-b border-white/10 px-4 py-3">
+      <header className="lg:hidden sticky top-0 z-30 bg-[#0B1E42]/95 backdrop-blur-md text-[#F6F4EC] border-b border-white/10 px-4 py-2.5">
         <div className="flex items-center justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-1.5">
-              <span className="font-display text-sm font-bold tracking-tight text-white">
-                Kairos <span className="text-[#E5A93C]">✦</span>
-              </span>
-              <span className="text-white/30">|</span>
-              <span className="font-display text-[10px] font-bold tracking-[0.14em] text-white/85 uppercase">
-                GRN RUVANTA®
-              </span>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F6F4EC] p-1 shadow-sm ring-1 ring-[#E5A93C]/35">
+              <img
+                src="./brand/kairos-mark.png"
+                alt="Kairos ✦"
+                className="h-full w-full object-contain"
+              />
             </div>
-            <p className="font-serif italic text-[11px] text-white/65">
-              Time with intention.
-            </p>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="font-display text-sm font-bold tracking-tight text-white">
+                  Kairos <span className="text-[#E5A93C]">✦</span>
+                </span>
+                <span className="text-white/30">|</span>
+                <span className="font-display text-[10px] font-bold tracking-[0.14em] text-white/85 uppercase truncate">
+                  GRN RUVANTA®
+                </span>
+              </div>
+              <p className="font-serif italic text-[11px] text-white/65 leading-tight">
+                Time with intention.
+              </p>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {pomodoro.isRunning && (
               <button
                 type="button"
@@ -572,6 +609,11 @@ export default function App() {
           {/* Desktop Subtle Top Utility Strip */}
           <div className="hidden lg:flex items-center justify-between mb-6 pb-4 border-b border-black/[0.07]">
             <div className="flex items-center gap-2.5 text-xs text-ink-muted">
+              <img
+                src="./brand/kairos-mark.png"
+                alt="Kairos ✦"
+                className="h-6 w-6 object-contain"
+              />
               <span className="font-display font-bold uppercase tracking-[0.16em] text-[#0B1E42]">
                 Kairos <span className="text-[#E5A93C]">✦</span> | GRN RUVANTA®
               </span>
@@ -579,11 +621,23 @@ export default function App() {
               <span className="font-serif italic">Time with intention.</span>
             </div>
 
-            <div className="flex items-center gap-3 text-xs text-ink-muted">
+            <div className="flex items-center gap-3.5 text-xs text-ink-muted">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white border border-black/[0.08] px-3 py-1 font-medium text-[#0B1E42] shadow-sm">
                 <span className="text-[#E5A93C]">✦</span>
                 {state.pomodoro.completedSessions || 0} sesiones enfocadas
               </span>
+              <div className="flex items-center gap-1.5 pl-2 border-l border-black/10 opacity-85">
+                <img
+                  src="./brand/grn-ruvanta-mark.png"
+                  alt="GRN Ruvanta"
+                  className="h-5 w-5 object-contain"
+                />
+                <img
+                  src="./brand/grn-ruvanta-wordmark.png"
+                  alt="GRN RUVANTA®"
+                  className="h-3 w-auto object-contain"
+                />
+              </div>
             </div>
           </div>
 
