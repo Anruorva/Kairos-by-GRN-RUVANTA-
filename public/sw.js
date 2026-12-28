@@ -1,11 +1,16 @@
-const CACHE_NAME = 'kairos-ruvanta-v1';
+const CACHE_NAME = 'kairos-ruvanta-v2';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.json',
-  './icons/icon.svg',
+  './icons/favicon-64.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './brand/kairos-mark.png',
+  './brand/kairos-lockup.png',
+  './brand/grn-ruvanta-mark.png',
+  './brand/grn-ruvanta-wordmark.png',
+  './brand/grn-ruvanta-lockup.png',
 ];
 
 self.addEventListener('install', (event) => {

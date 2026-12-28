@@ -452,6 +452,32 @@ export default function FocusView({
           </div>
         </div>
       </div>
+
+      {/* Editorial Brand Signature */}
+      <footer className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-black/[0.07]">
+        <div className="flex items-center gap-2.5">
+          <img
+            src="./brand/kairos-mark.png"
+            alt="Kairos ✦"
+            className="h-5 w-5 object-contain"
+          />
+          <span className="font-serif italic text-xs text-ink-muted">
+            Kairos ✦ — Time with intention.
+          </span>
+        </div>
+        <div className="flex items-center gap-2 opacity-85">
+          <img
+            src="./brand/grn-ruvanta-mark.png"
+            alt="GRN Ruvanta"
+            className="h-5 w-5 object-contain"
+          />
+          <img
+            src="./brand/grn-ruvanta-wordmark.png"
+            alt="GRN RUVANTA®"
+            className="h-3.5 w-auto object-contain"
+          />
+        </div>
+      </footer>
     </section>
   );
 }
