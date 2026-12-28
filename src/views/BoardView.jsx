@@ -13,17 +13,20 @@ import AnimatedCheck from '../components/AnimatedCheck';
 import MeetingBadge from '../components/MeetingBadge';
 import {
   BOARD_SURFACES,
+  DEFAULT_CATEGORIES,
   PAPER_COLORS,
-  PROJECTS,
+  getCategoryMeta,
   getPaperColorMeta,
-  getProjectMeta,
 } from '../lib/planner';
+import { getCopy } from '../lib/i18n';
 
 const NOTE_WIDTH = 266;
 const NOTE_MIN_HEIGHT = 194;
 const GRID_STEP = 24;
 
 export default function BoardView({
+  locale = 'es',
+  categories = DEFAULT_CATEGORIES,
   items,
   visibleProjects,
   boardSurface,
@@ -37,11 +40,13 @@ export default function BoardView({
   onTidyBoard,
   motionProfile,
 }) {
+  const t = getCopy(locale);
+  const tb = t.board;
   const boardRef = useRef(null);
-  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'pinned' | 'completed' | 'meetings'
+  const [statusFilter, setStatusFilter] = useState('all');
   const [projectFilter, setProjectFilter] = useState('ALL');
   const [snapToGrid, setSnapToGrid] = useState(false);
-  const [dragging, setDragging] = useState(null); // { id, offsetX, offsetY }
+  const [dragging, setDragging] = useState(null);
 
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
@@ -111,27 +116,24 @@ export default function BoardView({
     onTidyBoard(boardWidth, NOTE_WIDTH);
   };
 
+  const activeSurfaceObj = BOARD_SURFACES.find((s) => s.id === boardSurface) || BOARD_SURFACES[0];
+
   return (
     <section className="space-y-5">
-      {/* Header & Surface Switcher */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="font-display text-[11px] font-bold uppercase tracking-[0.18em] text-[#1554D6]">
-            ✦ Pinboard Unificado
+            ✦ {tb.eyebrow}
           </p>
           <h1 className="mt-1 font-serif text-3xl sm:text-4xl font-bold text-[#0B1E42]">
-            Tablero Editorial
+            {tb.title}
           </h1>
-          <p className="mt-1 text-sm text-ink-muted">
-            Las mismas notas, tareas y reuniones de tu agenda: arrastra, filtra por proyecto o abre el detalle.
-          </p>
+          <p className="mt-1 text-sm text-ink-muted">{tb.subtitle}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* 3-mode Background Selector */}
           <div
             role="radiogroup"
-            aria-label="Selector de fondo del tablero"
             className="inline-flex flex-wrap items-center rounded-xl border border-black/10 bg-white p-1 shadow-sm"
           >
             {BOARD_SURFACES.map((surface) => {
@@ -154,7 +156,7 @@ export default function BoardView({
                     className="h-2.5 w-2.5 rounded-full border border-black/20 shrink-0"
                     style={{ backgroundColor: surface.swatch }}
                   />
-                  <span>{surface.label}</span>
+                  <span>{locale === 'en' ? surface.labelEn : surface.labelEs}</span>
                 </button>
               );
             })}
@@ -168,20 +170,18 @@ export default function BoardView({
                 ? 'border-[#1554D6] bg-[#EEF4FF] text-[#1554D6]'
                 : 'border-black/10 bg-white text-ink-muted hover:text-[#0B1E42]'
             }`}
-            title="Imán a cuadrícula 24px"
           >
             <Magnet className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Imán</span>
+            <span className="hidden sm:inline">{tb.magnet}</span>
           </button>
 
           <button
             type="button"
             onClick={handleTidy}
             className="inline-flex items-center gap-1.5 rounded-xl border border-black/10 bg-white px-3 py-2 text-xs font-medium text-ink-muted hover:border-[#0B1E42] hover:text-[#0B1E42] transition"
-            title="Ordenar tarjetas en retícula"
           >
             <LayoutGrid className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Ordenar</span>
+            <span className="hidden sm:inline">{tb.tidy}</span>
           </button>
 
           <button
@@ -191,19 +191,19 @@ export default function BoardView({
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#1554D6] px-4 py-2 font-display text-xs font-bold uppercase tracking-wider text-white shadow-sm hover:bg-[#1044B2] transition"
           >
             <Plus className="h-4 w-4" />
-            Nueva nota
+            {tb.newNote}
           </button>
         </div>
       </div>
 
-      {/* Filter Bar (Status + Project) */}
+      {/* Filters */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
           {[
-            { id: 'all', label: 'Todas' },
-            { id: 'pinned', label: '✦ Fijadas' },
-            { id: 'completed', label: 'Completadas' },
-            { id: 'meetings', label: 'Reuniones' },
+            { id: 'all', label: t.common.all },
+            { id: 'pinned', label: `✦ ${t.common.pinnedPlural}` },
+            { id: 'completed', label: t.common.completed },
+            { id: 'meetings', label: t.common.meetings },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -230,42 +230,36 @@ export default function BoardView({
                 : 'bg-white border border-black/10 text-ink-muted hover:text-[#0B1E42]'
             }`}
           >
-            Todos los proyectos
+            {tb.allCategories}
           </button>
-          {PROJECTS.map((proj) => {
-            const active = projectFilter === proj.id;
+          {categories.map((cat) => {
+            const active = projectFilter === cat.id;
             return (
               <button
-                key={proj.id}
+                key={cat.id}
                 type="button"
                 onClick={() =>
-                  setProjectFilter((curr) => (curr === proj.id ? 'ALL' : proj.id))
+                  setProjectFilter((curr) => (curr === cat.id ? 'ALL' : cat.id))
                 }
                 className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                  active
-                    ? 'ring-2 ring-[#0B1E42]/70 font-semibold'
-                    : 'opacity-80 hover:opacity-100'
+                  active ? 'ring-2 ring-[#0B1E42]/70 font-semibold' : 'opacity-80 hover:opacity-100'
                 }`}
-                style={{ backgroundColor: proj.bg, color: proj.text }}
+                style={{ backgroundColor: cat.bg, color: cat.text }}
               >
-                <span
-                  className="h-1.5 w-1.5 rounded-full"
-                  style={{ backgroundColor: proj.dot }}
-                />
-                {proj.label}
+                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: cat.dot }} />
+                {locale === 'en' ? cat.labelEn : cat.labelEs}
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* Interactive Flicker-Free Crossfade Surface Canvas */}
+      {/* Interactive Surface Canvas */}
       <div
         ref={boardRef}
         id="kairos-board-canvas"
         className="relative min-h-[610px] sm:min-h-[660px] w-full overflow-hidden rounded-[22px] border border-black/12"
       >
-        {/* 3 Stacked Surface Layers for Smooth Opacity Crossfade (Zero Flicker) */}
         <div
           aria-hidden="true"
           className="board-surface-layer board-surface-cream"
@@ -282,33 +276,28 @@ export default function BoardView({
           style={{ opacity: boardSurface === 'cork' ? 1 : 0 }}
         />
 
-        {/* Watermark */}
         <div
-          className={`pointer-events-none absolute bottom-4 right-5 z-10 select-none font-display text-[10px] font-bold uppercase tracking-[0.22em] transition-colors ${
+          className={`pointer-events-none absolute bottom-4 right-5 z-10 select-none font-display text-[10px] font-bold uppercase tracking-[0.22em] ${
             boardSurface === 'cork' ? 'text-[#2D1A09]/60' : 'text-[#0B1E42]/28'
           }`}
         >
-          KAIROS ✦ · {BOARD_SURFACES.find((s) => s.id === boardSurface)?.label} ·{' '}
-          {filteredItems.length} tarjetas
+          KAIROS ✦ · {locale === 'en' ? activeSurfaceObj.labelEn : activeSurfaceObj.labelEs} ·{' '}
+          {filteredItems.length} {tb.cards}
         </div>
 
         {filteredItems.length === 0 && (
           <div className="absolute inset-0 z-10 flex items-center justify-center p-6 text-center">
             <div className="rounded-2xl border border-black/10 bg-white/92 backdrop-blur-sm px-6 py-7 shadow-card max-w-sm">
               <p className="text-2xl text-[#E5A93C]">✦</p>
-              <h2 className="mt-2 font-serif text-xl font-bold text-[#0B1E42]">
-                Sin tarjetas en este filtro
-              </h2>
-              <p className="mt-1 text-xs text-ink-muted">
-                Cambia los filtros o crea una nueva nota directamente sobre el tablero.
-              </p>
+              <h2 className="mt-2 font-serif text-xl font-bold text-[#0B1E42]">{tb.emptyTitle}</h2>
+              <p className="mt-1 text-xs text-ink-muted">{tb.emptyDesc}</p>
               <button
                 type="button"
                 onClick={() => onOpenNewItemModal()}
                 className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#0B1E42] px-4 py-2 font-display text-xs font-bold uppercase tracking-wider text-white hover:bg-[#1554D6] transition"
               >
                 <Plus className="h-3.5 w-3.5" />
-                Nueva tarjeta
+                {tb.createCard}
               </button>
             </div>
           </div>
@@ -316,7 +305,7 @@ export default function BoardView({
 
         {filteredItems.map((item) => {
           const palette = getPaperColorMeta(item.paperColor);
-          const proj = getProjectMeta(item.project);
+          const cat = getCategoryMeta(item.project, categories, locale);
           const isNavy = item.paperColor === 'navy';
           const isBeingDragged = dragging?.id === item.id;
 
@@ -348,7 +337,6 @@ export default function BoardView({
                     : 'shadow-card hover:shadow-editorial'
               }`}
             >
-              {/* Tactile Brass Pushpin on Cork or when Pinned */}
               {(boardSurface === 'cork' || item.pinnedForDay) && (
                 <span
                   aria-hidden="true"
@@ -358,7 +346,6 @@ export default function BoardView({
                 </span>
               )}
 
-              {/* Drag Handle Bar */}
               <div
                 onPointerDown={(e) => handlePointerDown(e, item)}
                 className={`mb-2.5 flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing touch-none select-none pb-2 border-b ${
@@ -374,10 +361,10 @@ export default function BoardView({
                     style={
                       isNavy
                         ? { backgroundColor: 'rgba(229,169,60,0.2)', color: '#E5A93C' }
-                        : { backgroundColor: proj.bg, color: proj.text }
+                        : { backgroundColor: cat.bg, color: cat.text }
                     }
                   >
-                    {proj.label}
+                    {cat.label}
                   </span>
                 </div>
 
@@ -402,7 +389,6 @@ export default function BoardView({
                           ? 'text-white/45 hover:text-[#E5A93C]'
                           : 'text-ink-subtle hover:text-[#E5A93C]'
                     }`}
-                    title="Fijar al frente para su día (máx. 1)"
                   >
                     <Pin className="h-3.5 w-3.5" />
                   </motion.button>
@@ -415,21 +401,19 @@ export default function BoardView({
                         ? 'text-white/50 hover:text-white'
                         : 'text-ink-subtle hover:text-[#1554D6]'
                     }`}
-                    title="Abrir detalle en modal"
                   >
                     <Maximize2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
 
-              {/* Card Body (click title to open clean animated modal) */}
               <div className="flex items-start gap-2.5">
                 <AnimatedCheck
                   size="sm"
                   checked={item.completed}
                   priority={item.priority || item.pinnedForDay}
                   reducedMotion={motionProfile.isReduced}
-                  ariaLabel={`Completar ${item.title}`}
+                  ariaLabel={item.title}
                   onToggle={() => onToggleComplete(item.id)}
                 />
                 <button
@@ -459,7 +443,6 @@ export default function BoardView({
                 </button>
               )}
 
-              {/* Meeting Badge + Date */}
               <div className="mt-3 flex flex-wrap items-center gap-1.5">
                 <span
                   className={`inline-flex items-center gap-1 text-[10px] font-medium tabular-nums ${
@@ -475,11 +458,11 @@ export default function BoardView({
                   meetingUrl={item.meetingUrl}
                   time={item.time}
                   prepMinutes={item.prepMinutes}
+                  joinLabel={t.common.join}
                   compact
                 />
               </div>
 
-              {/* Paper Swatches Footer */}
               <div
                 className={`mt-auto pt-3 flex items-center justify-between border-t mt-3 ${
                   isNavy ? 'border-white/12' : 'border-black/[0.06]'
@@ -492,8 +475,7 @@ export default function BoardView({
                       key={swatch.id}
                       type="button"
                       onClick={() => onUpdateItem(item.id, { paperColor: swatch.id })}
-                      aria-label={`Color ${swatch.label}`}
-                      title={swatch.label}
+                      aria-label={locale === 'en' ? swatch.labelEn : swatch.labelEs}
                       className={`h-3.5 w-3.5 rounded-full border transition-transform ${
                         item.paperColor === swatch.id
                           ? 'scale-125 ring-2 ring-[#E5A93C] ring-offset-1'
@@ -509,7 +491,7 @@ export default function BoardView({
 
                 {item.pinnedForDay && (
                   <span className="font-display text-[9.5px] font-bold uppercase tracking-wider text-[#E5A93C]">
-                    ✦ Fijada
+                    ✦ {tb.pinnedTag}
                   </span>
                 )}
               </div>

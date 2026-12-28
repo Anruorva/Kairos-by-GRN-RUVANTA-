@@ -13,21 +13,28 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import InteractiveFocusDial from '../components/InteractiveFocusDial';
+import AmbientSoundBar from '../components/AmbientSoundBar';
 import MeetingBadge from '../components/MeetingBadge';
-import { getProjectMeta, toDateKey } from '../lib/planner';
+import { DEFAULT_CATEGORIES, getCategoryMeta, toDateKey } from '../lib/planner';
+import { getCopy } from '../lib/i18n';
 
 const PRESET_MINUTES = [15, 25, 45, 60];
 
-function formatSessionTime(iso) {
+function formatSessionTime(iso, locale) {
   try {
     const d = new Date(iso);
-    return d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+    return d.toLocaleTimeString(locale === 'en' ? 'en-US' : 'es-MX', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
   } catch {
     return '';
   }
 }
 
 export default function FocusView({
+  locale = 'es',
+  categories = DEFAULT_CATEGORIES,
   items,
   focusTimer,
   focusState,
@@ -36,8 +43,14 @@ export default function FocusView({
   onToggleComplete,
   onCreateQuickItem,
   onOpenEditModal,
+  ambientMode,
+  ambientVolume,
+  onSelectAmbient,
+  onChangeAmbientVolume,
   motionProfile,
 }) {
+  const t = getCopy(locale);
+  const tf = t.focus;
   const [quickTitle, setQuickTitle] = useState('');
 
   const activeItem = useMemo(
@@ -63,7 +76,6 @@ export default function FocusView({
     0
   );
 
-  // Keyboard arrow control for 1–60m dial while FocusView is open & paused
   useEffect(() => {
     const onKey = (e) => {
       if (focusTimer.isRunning) return;
@@ -88,7 +100,7 @@ export default function FocusView({
     const created = onCreateQuickItem({
       title: cleaned,
       date: toDateKey(new Date()),
-      project: 'Estudio',
+      project: categories[0]?.id || 'Estudio',
       priority: true,
     });
     if (created?.id) onSelectFocusItem(created.id);
@@ -97,11 +109,10 @@ export default function FocusView({
 
   return (
     <section className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="font-display text-[11px] font-bold uppercase tracking-[0.18em] text-[#1554D6]">
-            ✦ Estudio de Enfoque Persistente
+            ✦ {tf.eyebrow}
           </p>
           <h1 className="mt-1 font-serif text-3xl sm:text-4xl font-bold text-[#0B1E42]">
             Time with intention.
@@ -112,7 +123,7 @@ export default function FocusView({
           <div className="rounded-xl border border-black/10 bg-white px-3.5 py-2 shadow-card flex items-center gap-3">
             <div>
               <p className="font-display text-[9.5px] font-bold uppercase tracking-wider text-ink-subtle">
-                Sesiones ✦
+                {t.common.sessions} ✦
               </p>
               <p className="font-serif text-lg font-bold tabular-nums text-[#0B1E42]">
                 {focusState.completedCount || 0}
@@ -121,7 +132,7 @@ export default function FocusView({
             <div className="h-6 w-px bg-black/10" />
             <div>
               <p className="font-display text-[9.5px] font-bold uppercase tracking-wider text-ink-subtle">
-                Últimas 3
+                {tf.lastThree}
               </p>
               <p className="font-serif text-lg font-bold tabular-nums text-[#1554D6]">
                 {totalRecentMinutes}m
@@ -136,12 +147,7 @@ export default function FocusView({
               onPatchFocus({ soundEnabled: focusState.soundEnabled === false })
             }
             className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-black/10 bg-white text-[#0B1E42] shadow-card hover:border-[#1554D6] hover:text-[#1554D6] transition"
-            title={
-              focusState.soundEnabled === false
-                ? 'Activar campana al finalizar'
-                : 'Silenciar campana'
-            }
-            aria-label="Alternar sonido"
+            aria-label="Toggle bell chime"
           >
             {focusState.soundEnabled === false ? (
               <VolumeX className="h-4 w-4 text-ink-subtle" />
@@ -152,11 +158,8 @@ export default function FocusView({
         </div>
       </div>
 
-      {/* Two-column Focus Studio */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-        {/* Interactive 1–60 Minute Rotating Dial Stage */}
-        <div className="editorial-card lg:col-span-7 p-6 sm:p-8 flex flex-col items-center">
-          {/* Quick Presets */}
+        <div className="editorial-card lg:col-span-7 p-6 sm:p-8 flex flex-col items-center space-y-5">
           <div className="inline-flex flex-wrap items-center justify-center gap-1.5 rounded-2xl bg-[#F6F4EC] p-1.5 border border-black/[0.07]">
             {PRESET_MINUTES.map((mins) => {
               const active = focusTimer.durationMinutes === mins;
@@ -178,28 +181,22 @@ export default function FocusView({
             })}
           </div>
 
-          {/* 1–60m Tactile Dial */}
-          <div className="my-6">
-            <InteractiveFocusDial
-              durationMinutes={focusTimer.durationMinutes}
-              formattedTime={focusTimer.formattedTime}
-              progress={focusTimer.progress}
-              isRunning={focusTimer.isRunning}
-              completedCount={focusState.completedCount || 0}
-              reducedMotion={motionProfile.isReduced}
-              onChangeDuration={focusTimer.setDurationMinutes}
-            />
-          </div>
+          <InteractiveFocusDial
+            durationMinutes={focusTimer.durationMinutes}
+            formattedTime={focusTimer.formattedTime}
+            progress={focusTimer.progress}
+            isRunning={focusTimer.isRunning}
+            completedCount={focusState.completedCount || 0}
+            reducedMotion={motionProfile.isReduced}
+            onChangeDuration={focusTimer.setDurationMinutes}
+          />
 
-          {/* Primary Controls */}
           <div className="flex flex-wrap items-center justify-center gap-3 w-full max-w-md">
             <button
-              id="focus-reset-btn"
               type="button"
               onClick={focusTimer.reset}
               className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-black/12 bg-[#FAF9F4] text-[#0B1E42] hover:border-[#0B1E42] transition"
-              aria-label="Reiniciar dial"
-              title="Reiniciar"
+              aria-label="Reset dial"
             >
               <RotateCcw className="h-5 w-5" />
             </button>
@@ -213,44 +210,51 @@ export default function FocusView({
               {focusTimer.isRunning ? (
                 <>
                   <Pause className="h-5 w-5" />
-                  Pausar bloque
+                  {tf.pauseBlock}
                 </>
               ) : (
                 <>
                   <Play className="h-5 w-5 fill-current" />
-                  Iniciar ({focusTimer.durationMinutes}m)
+                  {tf.startBlock} ({focusTimer.durationMinutes}m)
                 </>
               )}
             </button>
 
             <button
-              id="focus-complete-cycle-btn"
               type="button"
               onClick={focusTimer.completeEarly}
               className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-black/12 bg-[#FAF9F4] text-[#0B1E42] hover:border-[#E5A93C] hover:text-[#9A6810] transition"
-              aria-label="Registrar sesión completada"
-              title="Registrar sesión completada ahora"
+              aria-label="Complete session"
             >
               <SkipForward className="h-5 w-5" />
             </button>
           </div>
 
-          <p className="mt-4 inline-flex items-center gap-1.5 text-[11px] text-ink-muted">
-            <ShieldCheck className="h-3.5 w-3.5 text-[#1554D6]" />
-            {focusTimer.isRunning
-              ? 'Sesión protegida en localStorage: sobrevive si recargas la página.'
-              : 'Arrastra la perilla dorada o usa ← / → (Shift ±5 min) para elegir entre 1 y 60 min.'}
+          <p className="inline-flex items-center gap-1.5 text-[11px] text-ink-muted text-center">
+            <ShieldCheck className="h-3.5 w-3.5 text-[#1554D6] shrink-0" />
+            {focusTimer.isRunning ? tf.persistedNotice : tf.dialNotice}
           </p>
+
+          {/* Built-in Offline Focus Soundscape */}
+          <div className="w-full pt-2">
+            <AmbientSoundBar
+              locale={locale}
+              activeSound={ambientMode}
+              volume={ambientVolume}
+              onSelectSound={onSelectAmbient}
+              onChangeVolume={onChangeAmbientVolume}
+              compact
+            />
+          </div>
         </div>
 
-        {/* Right Column: Active Task Spotlight + Last 3 Sessions + Queue */}
         <div className="lg:col-span-5 space-y-5">
           {/* Active Task Spotlight */}
           <div className="relative overflow-hidden rounded-[20px] bg-[#0B1E42] p-6 text-[#F6F4EC] shadow-editorial">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 font-display text-[10px] font-bold uppercase tracking-[0.18em] text-[#E5A93C]">
                 <Sparkles className="h-3.5 w-3.5" />
-                Tarea Activa
+                {tf.activeTask}
               </span>
               {activeItem && (
                 <button
@@ -258,7 +262,7 @@ export default function FocusView({
                   onClick={() => onOpenEditModal(activeItem)}
                   className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-white/85 hover:bg-white/20 transition"
                 >
-                  {activeItem.project} · Editar
+                  {getCategoryMeta(activeItem.project, categories, locale).label} · {t.common.edit}
                 </button>
               )}
             </div>
@@ -280,13 +284,14 @@ export default function FocusView({
                       meetingUrl={activeItem.meetingUrl}
                       time={activeItem.time}
                       prepMinutes={activeItem.prepMinutes}
+                      joinLabel={t.common.join}
                     />
                   </div>
                 )}
 
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-white/12">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs text-white/70">Ciclos:</span>
+                    <span className="text-xs text-white/70">{tf.cycles}:</span>
                     <div className="flex items-center gap-1.5">
                       {Array.from({
                         length: Math.max(
@@ -310,7 +315,6 @@ export default function FocusView({
                   </div>
 
                   <button
-                    id="focus-complete-active-task"
                     type="button"
                     onClick={() => onToggleComplete(activeItem.id)}
                     className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 font-display text-[11px] font-bold uppercase tracking-wider transition ${
@@ -320,18 +324,14 @@ export default function FocusView({
                     }`}
                   >
                     <Check className="h-3.5 w-3.5 stroke-[2.5]" />
-                    {activeItem.completed ? 'Lograda ✦' : 'Marcar lograda'}
+                    {activeItem.completed ? tf.achieved : tf.markAchieved}
                   </button>
                 </div>
               </div>
             ) : (
               <div className="mt-3 py-2">
-                <p className="font-serif text-xl font-bold text-white/90">
-                  Ninguna tarea seleccionada
-                </p>
-                <p className="mt-1 text-xs text-white/65">
-                  Elige un elemento de la cola o crea uno nuevo debajo.
-                </p>
+                <p className="font-serif text-xl font-bold text-white/90">{tf.noTaskTitle}</p>
+                <p className="mt-1 text-xs text-white/65">{tf.noTaskDesc}</p>
               </div>
             )}
 
@@ -340,41 +340,37 @@ export default function FocusView({
                 htmlFor="focus-session-note"
                 className="block font-display text-[10px] font-bold uppercase tracking-[0.16em] text-white/60"
               >
-                Intención concreta de este bloque
+                {tf.outcomeLabel}
               </label>
               <input
                 id="focus-session-note"
                 type="text"
                 value={focusState.sessionNote || ''}
                 onChange={(e) => onPatchFocus({ sessionNote: e.target.value })}
-                placeholder="Ej. Entregar minuta limpia antes de la reunión..."
+                placeholder={tf.outcomePlaceholder}
                 className="mt-1.5 w-full rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs text-white placeholder:text-white/40 focus:border-[#E5A93C] focus:outline-none"
               />
             </div>
           </div>
 
-          {/* Historial de las últimas 3 sesiones */}
+          {/* Last 3 Sessions */}
           <div className="editorial-card p-5">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <History className="h-4 w-4 text-[#1554D6]" />
-                <h3 className="font-serif text-lg font-bold text-[#0B1E42]">
-                  Últimas 3 sesiones
-                </h3>
+                <h3 className="font-serif text-lg font-bold text-[#0B1E42]">{tf.recentTitle}</h3>
               </div>
               <span className="font-display text-[10px] font-bold uppercase tracking-wider text-ink-subtle">
-                Historial
+                {tf.history}
               </span>
             </div>
 
             {recentSessions.length === 0 ? (
-              <p className="py-4 text-center text-xs text-ink-muted">
-                Aún no completas un bloque. Tu historial aparecerá aquí.
-              </p>
+              <p className="py-4 text-center text-xs text-ink-muted">{tf.recentEmpty}</p>
             ) : (
               <div className="space-y-2">
                 {recentSessions.slice(0, 3).map((sess) => {
-                  const proj = getProjectMeta(sess.project);
+                  const cat = getCategoryMeta(sess.project, categories, locale);
                   return (
                     <div
                       key={sess.id}
@@ -388,12 +384,12 @@ export default function FocusView({
                         <div className="mt-1 flex items-center gap-2">
                           <span
                             className="rounded-full px-2 py-0.5 text-[10px] font-medium"
-                            style={{ backgroundColor: proj.bg, color: proj.text }}
+                            style={{ backgroundColor: cat.bg, color: cat.text }}
                           >
-                            {proj.label}
+                            {cat.label}
                           </span>
                           <span className="text-[10px] tabular-nums text-ink-subtle">
-                            {formatSessionTime(sess.completedAt)}
+                            {formatSessionTime(sess.completedAt, locale)}
                           </span>
                         </div>
                       </div>
@@ -407,14 +403,12 @@ export default function FocusView({
             )}
           </div>
 
-          {/* Pending Focus Queue */}
+          {/* Focus Queue */}
           <div className="editorial-card p-5">
             <div className="flex items-center justify-between mb-3">
-              <h3 className="font-serif text-lg font-bold text-[#0B1E42]">
-                Cola de enfoque
-              </h3>
+              <h3 className="font-serif text-lg font-bold text-[#0B1E42]">{tf.queueTitle}</h3>
               <span className="text-xs font-medium text-ink-subtle tabular-nums">
-                {pendingItems.length} pendientes
+                {pendingItems.length} {t.common.pending.toLowerCase()}
               </span>
             </div>
 
@@ -423,23 +417,22 @@ export default function FocusView({
                 type="text"
                 value={quickTitle}
                 onChange={(e) => setQuickTitle(e.target.value)}
-                placeholder="Nueva tarea para enfocar ahora..."
+                placeholder={tf.quickPlaceholder}
                 className="flex-1 rounded-xl border border-black/12 bg-[#FAF9F4] px-3 py-2 text-xs text-[#1C1B18] placeholder:text-ink-subtle focus:border-[#1554D6] focus:bg-white focus:outline-none"
               />
               <button
                 type="submit"
                 className="inline-flex items-center justify-center rounded-xl bg-[#0B1E42] px-3 py-2 text-white hover:bg-[#1554D6] transition"
-                aria-label="Crear y enfocar tarea"
+                aria-label={t.common.newRecord}
               >
                 <Plus className="h-4 w-4" />
               </button>
             </form>
 
-            <div className="space-y-1.5 max-h-[220px] overflow-y-auto pr-0.5">
+            <div className="space-y-1.5 max-h-[210px] overflow-y-auto pr-0.5">
               {pendingItems.map((item) => {
                 const selected = item.id === focusState.activeItemId;
-                const proj = getProjectMeta(item.project);
-
+                const cat = getCategoryMeta(item.project, categories, locale);
                 return (
                   <button
                     key={item.id}
@@ -458,9 +451,9 @@ export default function FocusView({
                       </p>
                       <span
                         className="mt-1 inline-block rounded-full px-2 py-0.5 text-[9.5px] font-medium"
-                        style={{ backgroundColor: proj.bg, color: proj.text }}
+                        style={{ backgroundColor: cat.bg, color: cat.text }}
                       >
-                        {proj.label}
+                        {cat.label}
                       </span>
                     </div>
                     <span
@@ -468,7 +461,7 @@ export default function FocusView({
                         selected ? 'bg-[#1554D6] text-white' : 'bg-black/[0.05] text-ink-muted'
                       }`}
                     >
-                      {selected ? 'Activa' : 'Elegir'}
+                      {selected ? tf.active : tf.pick}
                     </span>
                   </button>
                 );
@@ -478,24 +471,16 @@ export default function FocusView({
         </div>
       </div>
 
-      {/* Editorial Brand Signature */}
+      {/* Official Brand Signature Footer */}
       <footer className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-black/[0.07]">
         <div className="flex items-center gap-2.5">
-          <img
-            src="./brand/kairos-mark.png"
-            alt="Kairos ✦"
-            className="h-5 w-5 object-contain"
-          />
+          <img src="./brand/kairos-mark.png" alt="Kairos ✦" className="h-5 w-5 object-contain" />
           <span className="font-serif italic text-xs text-ink-muted">
             Kairos ✦ — Time with intention.
           </span>
         </div>
         <div className="flex items-center gap-2 opacity-85">
-          <img
-            src="./brand/grn-ruvanta-mark.png"
-            alt="GRN Ruvanta"
-            className="h-5 w-5 object-contain"
-          />
+          <img src="./brand/grn-ruvanta-mark.png" alt="GRN Ruvanta" className="h-5 w-5 object-contain" />
           <img
             src="./brand/grn-ruvanta-wordmark.png"
             alt="GRN RUVANTA®"
