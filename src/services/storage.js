@@ -1,304 +1,242 @@
 /**
- * Kairos ✦ | GRN RUVANTA® — Isolated Storage Service
+ * Kairos ✦ | GRN RUVANTA® — Storage Adapter Layer
  * ---------------------------------------------------------------------------
- * Currently backed by browser `localStorage`.
- * All views and hooks read/write exclusively through this module so you can
- * later swap `localStorageAdapter` for a Firebase Firestore or Supabase
- * adapter without modifying UI components.
- *
- * Future Cloud Adapter Contract:
- *   - loadState(userId?): Promise<KairosState> | KairosState
- *   - saveState(state, userId?): Promise<void> | void
- *   - clearState(userId?): Promise<void> | void
+ * Wraps `localStorage` around the unified `KairosPlannerState` defined in
+ * `src/lib/planner.ts`, including seamless migration from legacy v1 state and
+ * JSON export/import backup. Swap `localStorageAdapter` with a Firebase or
+ * Supabase adapter without touching any React views.
  */
 
-const STORAGE_KEY = 'kairos_grn_ruvanta_state_v1';
+import {
+  BOARD_SURFACES,
+  DEFAULT_VISIBLE_PROJECTS,
+  PAPER_COLORS,
+  PROJECTS,
+  createId,
+  createInitialPlannerState,
+  createPlannerItem,
+  detectMeetingPlatform,
+  toDateKey,
+} from '../lib/planner';
 
-export const TASK_TAGS = [
-  { id: 'Estrategia', label: 'Estrategia', bg: 'rgba(21, 84, 214, 0.10)', text: '#1554D6' },
-  { id: 'Profundo', label: 'Profundo', bg: 'rgba(11, 30, 66, 0.10)', text: '#0B1E42' },
-  { id: 'Diseño', label: 'Diseño', bg: 'rgba(229, 169, 60, 0.18)', text: '#9A6810' },
-  { id: 'Reunión', label: 'Reunión', bg: 'rgba(28, 27, 24, 0.08)', text: '#3F3D36' },
-  { id: 'Personal', label: 'Personal', bg: 'rgba(46, 125, 91, 0.12)', text: '#1F6246' },
-];
+const STORAGE_KEY_V2 = 'kairos_grn_ruvanta_state_v2';
+const STORAGE_KEY_V1 = 'kairos_grn_ruvanta_state_v1';
 
-export const BOARD_SURFACES = [
-  {
-    id: 'cream',
-    label: 'Crema Editorial',
-    description: 'Papel algodón #F6F4EC',
-  },
-  {
-    id: 'grid',
-    label: 'Cuadrícula Técnica',
-    description: 'Retícula arquitectónica',
-  },
-  {
-    id: 'cork',
-    label: 'Corcho Clásico',
-    description: 'Tablero táctil de estudio',
-  },
-];
+export {
+  BOARD_SURFACES,
+  DEFAULT_VISIBLE_PROJECTS,
+  PAPER_COLORS,
+  PROJECTS,
+  createId,
+  toDateKey,
+};
 
-export const NOTE_COLORS = [
-  { id: 'white', label: 'Blanco Puro', bg: '#FFFFFF', text: '#1C1B18', border: 'rgba(28,27,24,0.12)' },
-  { id: 'cream', label: 'Papel Crema', bg: '#FBF9F2', text: '#1C1B18', border: 'rgba(229,169,60,0.34)' },
-  { id: 'gold', label: 'Dorado Suave', bg: '#FFF6E1', text: '#1C1B18', border: 'rgba(229,169,60,0.52)' },
-  { id: 'blue', label: 'Azul Ruvanta', bg: '#EEF4FF', text: '#0B1E42', border: 'rgba(21,84,214,0.28)' },
-  { id: 'navy', label: 'Marino Profundo', bg: '#0B1E42', text: '#F6F4EC', border: 'rgba(229,169,60,0.38)' },
-];
-
-/**
- * Format a Date object as local YYYY-MM-DD string.
- */
-export function toDateKey(date = new Date()) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-/**
- * Shift a date by `offsetDays` from today and return YYYY-MM-DD.
- */
-function offsetDateKey(offsetDays) {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  return toDateKey(d);
-}
-
-/**
- * Generate a lightweight unique ID (UUID v4 fallback safe for all browsers).
- */
-export function createId(prefix = 'k') {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `${prefix}_${crypto.randomUUID().slice(0, 8)}`;
+function mapLegacyTagToProject(tag) {
+  switch (tag) {
+    case 'Estrategia':
+      return 'GRN';
+    case 'Diseño':
+      return 'Clientes';
+    case 'Profundo':
+      return 'Estudio';
+    case 'Personal':
+      return 'Personal';
+    default:
+      return 'Trabajo';
   }
-  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
 /**
- * Build curated editorial seed data anchored to the user's current week/month.
+ * Migrates legacy v1 `{ tasks, notes, pomodoro }` records into unified v2 `items[]`.
  */
-export function createInitialState() {
-  const today = offsetDateKey(0);
-  const tomorrow = offsetDateKey(1);
-  const dayAfter = offsetDateKey(2);
-  const yesterday = offsetDateKey(-1);
-  const nextWeek = offsetDateKey(4);
+function migrateV1State(legacy) {
+  const base = createInitialPlannerState();
+  const migratedItems = [];
+  const pinnedDates = new Set();
 
-  const firstTaskId = 'task_seed_1';
+  if (Array.isArray(legacy.tasks)) {
+    legacy.tasks.forEach((task, idx) => {
+      const date = task.date || toDateKey(new Date());
+      const shouldPin = task.priority === 'high' && !pinnedDates.has(date);
+      if (shouldPin) pinnedDates.add(date);
+
+      migratedItems.push(
+        createPlannerItem(
+          {
+            id: task.id || createId('item'),
+            title: task.title || 'Tarea migrada',
+            notes: task.notes || '',
+            date,
+            time: '',
+            project: mapLegacyTagToProject(task.tag),
+            paperColor: task.priority === 'high' ? 'gold' : 'white',
+            pinnedForDay: shouldPin,
+            completed: Boolean(task.completed),
+            priority: task.priority === 'high',
+            estimatedPomodoros: task.estimatedPomodoros || 2,
+            completedPomodoros: task.completedPomodoros || 0,
+            createdAt: task.createdAt,
+          },
+          idx
+        )
+      );
+    });
+  }
+
+  if (Array.isArray(legacy.notes)) {
+    legacy.notes.forEach((note, idx) => {
+      migratedItems.push(
+        createPlannerItem(
+          {
+            id: note.id || createId('item'),
+            title: note.title || 'Nota de tablero',
+            notes: note.content || '',
+            date: toDateKey(new Date()),
+            time: '',
+            project: 'GRN',
+            paperColor: note.color || 'cream',
+            pinnedForDay: false,
+            completed: false,
+            priority: Boolean(note.pinned),
+            boardX: typeof note.x === 'number' ? note.x : 36 + idx * 40,
+            boardY: typeof note.y === 'number' ? note.y : 36 + idx * 40,
+            zIndex: note.zIndex || idx + 1,
+          },
+          migratedItems.length
+        )
+      );
+    });
+  }
 
   return {
-    version: 1,
-    intention: 'Diseñar días con foco sereno, menos ruido y decisiones deliberadas.',
-    tasks: [
-      {
-        id: firstTaskId,
-        title: 'Definir prioridades editoriales del trimestre',
-        date: today,
-        completed: false,
-        priority: 'high',
-        tag: 'Estrategia',
-        estimatedPomodoros: 3,
-        completedPomodoros: 1,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 'task_seed_2',
-        title: 'Revisión tipográfica y sistema visual GRN Ruvanta',
-        date: today,
-        completed: false,
-        priority: 'high',
-        tag: 'Diseño',
-        estimatedPomodoros: 2,
-        completedPomodoros: 0,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 'task_seed_3',
-        title: 'Bloque de lectura profunda sin notificaciones (25m)',
-        date: today,
-        completed: true,
-        priority: 'normal',
-        tag: 'Profundo',
-        estimatedPomodoros: 1,
-        completedPomodoros: 1,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 'task_seed_4',
-        title: 'Sincronización creativa con equipo de marca',
-        date: tomorrow,
-        completed: false,
-        priority: 'normal',
-        tag: 'Reunión',
-        estimatedPomodoros: 1,
-        completedPomodoros: 0,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 'task_seed_5',
-        title: 'Arquitectura de datos para sincronización en nube',
-        date: tomorrow,
-        completed: false,
-        priority: 'high',
-        tag: 'Profundo',
-        estimatedPomodoros: 4,
-        completedPomodoros: 0,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 'task_seed_6',
-        title: 'Cierre de hitos semanales y auditoría de calendario',
-        date: dayAfter,
-        completed: false,
-        priority: 'normal',
-        tag: 'Estrategia',
-        estimatedPomodoros: 2,
-        completedPomodoros: 0,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 'task_seed_7',
-        title: 'Caminata consciente de 30 min al atardecer',
-        date: yesterday,
-        completed: true,
-        priority: 'normal',
-        tag: 'Personal',
-        estimatedPomodoros: 1,
-        completedPomodoros: 1,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 'task_seed_8',
-        title: 'Preparar prototipo interactivo de presentación',
-        date: nextWeek,
-        completed: false,
-        priority: 'high',
-        tag: 'Diseño',
-        estimatedPomodoros: 3,
-        completedPomodoros: 0,
-        createdAt: new Date().toISOString(),
-      },
-    ],
-    notes: [
-      {
-        id: 'note_seed_1',
-        title: 'Principio Kairos ✦',
-        content:
-          'No se trata de llenar cada hora, sino de proteger el momento oportuno para el trabajo que realmente importa.',
-        x: 36,
-        y: 36,
-        color: 'navy',
-        tag: 'Manifiesto',
-        pinned: true,
-        zIndex: 3,
-        updatedAt: new Date().toISOString(),
-      },
-      {
-        id: 'note_seed_2',
-        title: 'Ritual de inicio (09:00)',
-        content:
-          '1. Elegir 2 prioridades doradas ✦\n2. Cerrar pestañas secundarias\n3. Iniciar primer bloque Pomodoro 25:00.',
-        x: 320,
-        y: 52,
-        color: 'gold',
-        tag: 'Hábito',
-        pinned: false,
-        zIndex: 2,
-        updatedAt: new Date().toISOString(),
-      },
-      {
-        id: 'note_seed_3',
-        title: 'Notas de arquitectura',
-        content:
-          'Capa services/storage.js lista para migrar de localStorage a Firebase Firestore o Supabase Auth + Postgres.',
-        x: 164,
-        y: 256,
-        color: 'white',
-        tag: 'Sistema',
-        pinned: false,
-        zIndex: 1,
-        updatedAt: new Date().toISOString(),
-      },
-    ],
-    boardSurface: 'cream',
-    pomodoro: {
-      focusMinutes: 25,
-      shortBreakMinutes: 5,
-      longBreakMinutes: 15,
-      completedSessions: 2,
-      activeTaskId: firstTaskId,
-      sessionNote: 'Entregar borrador limpio antes de las 12:30.',
-      soundEnabled: true,
+    ...base,
+    intention: legacy.intention || base.intention,
+    items: migratedItems.length > 0 ? migratedItems : base.items,
+    boardSurface: legacy.boardSurface || base.boardSurface,
+    focus: {
+      ...base.focus,
+      durationMinutes: legacy.pomodoro?.focusMinutes || 25,
+      remainingSeconds: (legacy.pomodoro?.focusMinutes || 25) * 60,
+      activeItemId: legacy.pomodoro?.activeTaskId || migratedItems[0]?.id || null,
+      sessionNote: legacy.pomodoro?.sessionNote || base.focus.sessionNote,
+      soundEnabled: legacy.pomodoro?.soundEnabled !== false,
+      completedCount: legacy.pomodoro?.completedSessions || 0,
     },
   };
 }
 
-/**
- * LocalStorage persistence adapter (isolated for effortless cloud migration).
- */
+function normalizeState(raw) {
+  const fallback = createInitialPlannerState();
+  if (!raw || typeof raw !== 'object') return fallback;
+
+  // Support importing either v2 or legacy v1 payloads
+  if (!Array.isArray(raw.items) && (Array.isArray(raw.tasks) || Array.isArray(raw.notes))) {
+    return migrateV1State(raw);
+  }
+
+  const normalizedItems = Array.isArray(raw.items)
+    ? raw.items.map((item, idx) => {
+        const clean = createPlannerItem(item, idx);
+        return {
+          ...clean,
+          meetingPlatform: detectMeetingPlatform(clean.meetingUrl),
+        };
+      })
+    : fallback.items;
+
+  // Enforce max 1 pinned item per ISO date during load/import
+  const seenPinnedDates = new Set();
+  const sanitizedItems = normalizedItems.map((item) => {
+    if (!item.pinnedForDay) return item;
+    if (seenPinnedDates.has(item.date)) {
+      return { ...item, pinnedForDay: false };
+    }
+    seenPinnedDates.add(item.date);
+    return item;
+  });
+
+  const focusRaw = raw.focus || {};
+  const durationMinutes = Math.max(1, Math.min(60, Number(focusRaw.durationMinutes) || 25));
+
+  return {
+    ...fallback,
+    ...raw,
+    version: 2,
+    items: sanitizedItems,
+    boardSurface: ['cream', 'grid', 'cork'].includes(raw.boardSurface)
+      ? raw.boardSurface
+      : fallback.boardSurface,
+    motionIntensity: ['soft', 'tactile', 'reduced'].includes(raw.motionIntensity)
+      ? raw.motionIntensity
+      : fallback.motionIntensity,
+    visibleProjects: {
+      ...DEFAULT_VISIBLE_PROJECTS,
+      ...(raw.visibleProjects || {}),
+    },
+    focus: {
+      ...fallback.focus,
+      ...focusRaw,
+      durationMinutes,
+      remainingSeconds:
+        typeof focusRaw.remainingSeconds === 'number'
+          ? Math.max(0, Math.min(durationMinutes * 60, Math.floor(focusRaw.remainingSeconds)))
+          : durationMinutes * 60,
+      isRunning: Boolean(focusRaw.isRunning),
+      endsAt: typeof focusRaw.endsAt === 'number' ? focusRaw.endsAt : null,
+      recentSessions: Array.isArray(focusRaw.recentSessions)
+        ? focusRaw.recentSessions.slice(0, 3)
+        : fallback.focus.recentSessions,
+    },
+  };
+}
+
 const localStorageAdapter = {
+  name: 'localStorage',
+
   read() {
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed !== 'object') return null;
-      return parsed;
+      const rawV2 = window.localStorage.getItem(STORAGE_KEY_V2);
+      if (rawV2) return JSON.parse(rawV2);
+
+      const rawV1 = window.localStorage.getItem(STORAGE_KEY_V1);
+      if (rawV1) return migrateV1State(JSON.parse(rawV1));
+
+      return null;
     } catch (error) {
-      console.warn('[Kairos Storage] Could not read localStorage:', error);
+      console.warn('[Kairos Storage] Failed reading localStorage:', error);
       return null;
     }
   },
 
   write(state) {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      window.localStorage.setItem(STORAGE_KEY_V2, JSON.stringify(state));
       return true;
     } catch (error) {
-      console.warn('[Kairos Storage] Could not write localStorage:', error);
+      console.warn('[Kairos Storage] Failed writing localStorage:', error);
       return false;
     }
   },
 
   clear() {
     try {
-      window.localStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem(STORAGE_KEY_V2);
       return true;
     } catch (error) {
-      console.warn('[Kairos Storage] Could not clear localStorage:', error);
+      console.warn('[Kairos Storage] Failed clearing localStorage:', error);
       return false;
     }
   },
 };
 
-/**
- * Public storage service facade consumed by App.jsx.
- * Replace `adapter` with a Firebase/Supabase client when adding cloud sync.
- */
 export const storageService = {
-  adapterName: 'localStorage',
+  adapterName: localStorageAdapter.name,
 
   loadState() {
-    const fallback = createInitialState();
     const saved = localStorageAdapter.read();
-    if (!saved) {
-      localStorageAdapter.write(fallback);
-      return fallback;
-    }
-
-    return {
-      ...fallback,
-      ...saved,
-      tasks: Array.isArray(saved.tasks) ? saved.tasks : fallback.tasks,
-      notes: Array.isArray(saved.notes) ? saved.notes : fallback.notes,
-      pomodoro: {
-        ...fallback.pomodoro,
-        ...(saved.pomodoro || {}),
-      },
-    };
+    const state = saved ? normalizeState(saved) : createInitialPlannerState();
+    localStorageAdapter.write(state);
+    return state;
   },
 
   saveState(state) {
@@ -310,7 +248,7 @@ export const storageService = {
 
   resetState() {
     localStorageAdapter.clear();
-    const fresh = createInitialState();
+    const fresh = createInitialPlannerState();
     localStorageAdapter.write(fresh);
     return fresh;
   },
@@ -319,6 +257,7 @@ export const storageService = {
     return JSON.stringify(
       {
         brand: 'Kairos ✦ | GRN RUVANTA®',
+        schemaVersion: 2,
         exportedAt: new Date().toISOString(),
         data: state,
       },
@@ -330,18 +269,14 @@ export const storageService = {
   importBackup(jsonText) {
     const parsed = JSON.parse(jsonText);
     const payload = parsed?.data && typeof parsed.data === 'object' ? parsed.data : parsed;
-    if (!payload || !Array.isArray(payload.tasks) || !Array.isArray(payload.notes)) {
+    if (
+      !payload ||
+      (!Array.isArray(payload.items) && !Array.isArray(payload.tasks))
+    ) {
       throw new Error('Formato de respaldo Kairos inválido.');
     }
-    const merged = {
-      ...createInitialState(),
-      ...payload,
-      pomodoro: {
-        ...createInitialState().pomodoro,
-        ...(payload.pomodoro || {}),
-      },
-    };
-    localStorageAdapter.write(merged);
-    return merged;
+    const normalized = normalizeState(payload);
+    localStorageAdapter.write(normalized);
+    return normalized;
   },
 };
