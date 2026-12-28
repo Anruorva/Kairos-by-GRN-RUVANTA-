@@ -5,6 +5,7 @@ import {
   BookOpen,
   LayoutDashboard,
   Timer,
+  Wrench,
   Smartphone,
   SlidersHorizontal,
   Search,
@@ -14,12 +15,13 @@ import CalendarView from './views/CalendarView';
 import WeekView from './views/WeekView';
 import BoardView from './views/BoardView';
 import FocusView from './views/FocusView';
+import ToolsView from './views/ToolsView';
 import ItemModal from './components/ItemModal';
 import CommandPalette from './components/CommandPalette';
 import SettingsModal from './components/SettingsModal';
 import DayWrapUpModal from './components/DayWrapUpModal';
 import {
-  DEFAULT_VISIBLE_PROJECTS,
+  buildDefaultVisibleProjects,
   createId,
   createPlannerItem,
   detectMeetingPlatform,
@@ -29,63 +31,41 @@ import {
   upsertItemWithPinInvariant,
 } from './lib/planner';
 import { getMotionProfile } from './lib/motion';
+import { getCopy } from './lib/i18n';
+import { downloadIcsCalendar } from './lib/icsExport';
+import { ambientAudio } from './lib/ambientAudio';
 import { storageService } from './services/storage';
 import { useFocusTimer } from './hooks/useFocusTimer';
 
-const NAV_ITEMS = [
-  {
-    id: 'calendar',
-    label: 'Calendar',
-    shortLabel: 'Mes',
-    description: 'Deshojar mes y Hoy',
-    icon: CalendarDays,
-  },
-  {
-    id: 'week',
-    label: 'Week',
-    shortLabel: 'Semana',
-    description: 'Retícula y arrastre',
-    icon: BookOpen,
-  },
-  {
-    id: 'board',
-    label: 'Pinboard',
-    shortLabel: 'Tablero',
-    description: 'Notas y superficies',
-    icon: LayoutDashboard,
-  },
-  {
-    id: 'focus',
-    label: 'Focus',
-    shortLabel: 'Enfoque',
-    description: 'Dial 1–60 min',
-    icon: Timer,
-  },
-];
+const VALID_VIEWS = ['calendar', 'week', 'board', 'focus', 'tools'];
 
 function getInitialViewFromHash() {
   const hash = window.location.hash.replace('#', '').trim();
-  if (NAV_ITEMS.some((item) => item.id === hash)) {
-    return hash;
-  }
+  if (VALID_VIEWS.includes(hash)) return hash;
   return 'calendar';
 }
 
 export default function App() {
   const [state, setState] = useState(() => storageService.loadState());
   const [activeView, setActiveView] = useState(getInitialViewFromHash);
+  const [activeMonthIndex, setActiveMonthIndex] = useState(() => new Date().getMonth());
   const [installPromptEvent, setInstallPromptEvent] = useState(null);
   const [toast, setToast] = useState('');
+  const [ambientMode, setAmbientMode] = useState('off');
+  const [ambientVolume, setAmbientVolume] = useState(0.25);
+
   const [prefersReducedOS, setPrefersReducedOS] = useState(() =>
     typeof window !== 'undefined' &&
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   );
 
-  // Modals & Overlays
+  // Modals
   const [itemModalState, setItemModalState] = useState({
     open: false,
     item: null,
     defaultDate: toDateKey(new Date()),
+    prefillTitle: '',
+    sourceInboxId: null,
   });
   const [commandOpen, setCommandOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -94,18 +74,32 @@ export default function App() {
   const importInputRef = useRef(null);
   const toastTimerRef = useRef(null);
 
+  const locale = state.locale === 'en' ? 'en' : 'es';
+  const t = useMemo(() => getCopy(locale), [locale]);
+
+  const navItems = useMemo(
+    () => [
+      { id: 'calendar', label: t.nav.calendar, shortLabel: t.nav.calendarShort, description: t.nav.calendarDesc, icon: CalendarDays },
+      { id: 'week', label: t.nav.week, shortLabel: t.nav.weekShort, description: t.nav.weekDesc, icon: BookOpen },
+      { id: 'board', label: t.nav.board, shortLabel: t.nav.boardShort, description: t.nav.boardDesc, icon: LayoutDashboard },
+      { id: 'focus', label: t.nav.focus, shortLabel: t.nav.focusShort, description: t.nav.focusDesc, icon: Timer },
+      { id: 'tools', label: t.nav.tools, shortLabel: t.nav.toolsShort, description: t.nav.toolsDesc, icon: Wrench },
+    ],
+    [t]
+  );
+
   const showToast = useCallback((message) => {
     setToast(message);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(''), 3200);
   }, []);
 
-  // Persist every unified state change to localStorage adapter
+  // Persist state on every update
   useEffect(() => {
     storageService.saveState(state);
   }, [state]);
 
-  // Listen to OS prefers-reduced-motion changes & sync [data-motion] attribute
+  // Sync HTML attributes: theme, motion intensity, and language
   useEffect(() => {
     const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     if (!mq) return undefined;
@@ -120,14 +114,19 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.dataset.motion = effectiveMotionIntensity;
-  }, [effectiveMotionIntensity]);
+    document.documentElement.dataset.theme = state.theme || 'editorial';
+    document.documentElement.lang = locale;
+  }, [effectiveMotionIntensity, state.theme, locale]);
+
+  // Clean up ambient audio on unmount
+  useEffect(() => () => ambientAudio.stop(), []);
 
   const motionProfile = useMemo(
     () => getMotionProfile(effectiveMotionIntensity),
     [effectiveMotionIntensity]
   );
 
-  // Sync URL hash with PWA shortcuts
+  // Sync URL hash
   useEffect(() => {
     const onHashChange = () => setActiveView(getInitialViewFromHash());
     window.addEventListener('hashchange', onHashChange);
@@ -141,7 +140,7 @@ export default function App() {
     }
   }, []);
 
-  // Capture PWA install prompt
+  // PWA install prompt
   useEffect(() => {
     const handler = (e) => {
       e.preventDefault();
@@ -158,12 +157,25 @@ export default function App() {
     setInstallPromptEvent(null);
   };
 
-  // --- Unified PlannerItem Actions (shared by Calendar, Week, Pinboard, Focus) ---
-  const openNewItemModal = useCallback((dateKey) => {
+  // Ambient Soundscape Controls
+  const handleSelectAmbient = useCallback((mode) => {
+    setAmbientMode(mode);
+    ambientAudio.play(mode);
+  }, []);
+
+  const handleChangeAmbientVolume = useCallback((vol) => {
+    setAmbientVolume(vol);
+    ambientAudio.setVolume(vol);
+  }, []);
+
+  // --- Unified PlannerItem Actions ---
+  const openNewItemModal = useCallback((dateKey, prefillTitle = '', sourceInboxId = null) => {
     setItemModalState({
       open: true,
       item: null,
       defaultDate: dateKey || toDateKey(new Date()),
+      prefillTitle,
+      sourceInboxId,
     });
   }, []);
 
@@ -172,6 +184,8 @@ export default function App() {
       open: true,
       item,
       defaultDate: item?.date || toDateKey(new Date()),
+      prefillTitle: '',
+      sourceInboxId: null,
     });
   }, []);
 
@@ -185,38 +199,44 @@ export default function App() {
         },
         prev.items.length
       );
-
       const nextItems = upsertItemWithPinInvariant(prev.items, normalized);
+      const nextInbox = itemModalState.sourceInboxId
+        ? prev.inbox.filter((n) => n.id !== itemModalState.sourceInboxId)
+        : prev.inbox;
+
       return {
         ...prev,
         items: nextItems,
+        inbox: nextInbox,
         focus: {
           ...prev.focus,
           activeItemId: prev.focus.activeItemId || normalized.id,
         },
       };
     });
-  }, []);
+  }, [itemModalState.sourceInboxId]);
 
-  const handleCreateQuickItem = useCallback(({ title, date, project = 'Trabajo', priority = false }) => {
-    const created = createPlannerItem({
-      title,
-      date: date || toDateKey(new Date()),
-      project,
-      priority,
-      paperColor: priority ? 'gold' : 'white',
-    });
-
-    setState((prev) => ({
-      ...prev,
-      items: [created, ...prev.items],
-      focus: {
-        ...prev.focus,
-        activeItemId: prev.focus.activeItemId || created.id,
-      },
-    }));
-    return created;
-  }, []);
+  const handleCreateQuickItem = useCallback(
+    ({ title, date, project = 'Personal', priority = false }) => {
+      const created = createPlannerItem({
+        title,
+        date: date || toDateKey(new Date()),
+        project,
+        priority,
+        paperColor: priority ? 'gold' : 'white',
+      });
+      setState((prev) => ({
+        ...prev,
+        items: [created, ...prev.items],
+        focus: {
+          ...prev.focus,
+          activeItemId: prev.focus.activeItemId || created.id,
+        },
+      }));
+      return created;
+    },
+    []
+  );
 
   const handleUpdateItem = useCallback((itemId, patch) => {
     setState((prev) => ({
@@ -270,11 +290,7 @@ export default function App() {
     setState((prev) => {
       const target = prev.items.find((i) => i.id === itemId);
       if (!target || target.date === nextDateKey) return prev;
-      const moved = {
-        ...target,
-        date: nextDateKey,
-        updatedAt: new Date().toISOString(),
-      };
+      const moved = { ...target, date: nextDateKey, updatedAt: new Date().toISOString() };
       return {
         ...prev,
         items: upsertItemWithPinInvariant(prev.items, moved),
@@ -285,8 +301,9 @@ export default function App() {
   const handleMovePendingToTomorrow = useCallback(
     (fromDateKey, toDateKeyStr) => {
       let movedCount = 0;
-      setState((prev) => {
-        const nextItems = prev.items.map((item) => {
+      setState((prev) => ({
+        ...prev,
+        items: prev.items.map((item) => {
           if (item.date === fromDateKey && !item.completed) {
             movedCount += 1;
             return {
@@ -297,14 +314,17 @@ export default function App() {
             };
           }
           return item;
-        });
-        return { ...prev, items: nextItems };
-      });
+        }),
+      }));
       if (movedCount > 0) {
-        showToast(`✦ ${movedCount} pendientes movidos a mañana.`);
+        showToast(
+          locale === 'en'
+            ? `✦ Moved ${movedCount} open items to tomorrow.`
+            : `✦ ${movedCount} pendientes movidos a mañana.`
+        );
       }
     },
-    [showToast]
+    [locale, showToast]
   );
 
   const handleConvertNotesToTasks = useCallback(
@@ -315,10 +335,14 @@ export default function App() {
         ...prev,
         items: [...derived, ...prev.items],
       }));
-      showToast(`✦ ${derived.length} tareas generadas desde notas de reunión.`);
+      showToast(
+        locale === 'en'
+          ? `✦ Created ${derived.length} tasks from meeting notes.`
+          : `✦ ${derived.length} tareas generadas desde tus notas.`
+      );
       return derived.length;
     },
-    [showToast]
+    [locale, showToast]
   );
 
   // --- Pinboard Layout Helpers ---
@@ -351,7 +375,172 @@ export default function App() {
     }));
   }, []);
 
-  // --- Calendar Layers & Preferences ---
+  // --- Habits, Inbox, Countdowns, Mood & Templates ---
+  const handleAddHabit = useCallback(({ title, icon }) => {
+    setState((prev) => ({
+      ...prev,
+      habits: [
+        ...prev.habits,
+        {
+          id: createId('hab'),
+          title,
+          icon: icon || '✦',
+          color: '#1554D6',
+          completedDates: [],
+        },
+      ],
+    }));
+  }, []);
+
+  const handleToggleHabitDate = useCallback((habitId, dateKey) => {
+    setState((prev) => ({
+      ...prev,
+      habits: prev.habits.map((h) => {
+        if (h.id !== habitId) return h;
+        const list = h.completedDates || [];
+        const exists = list.includes(dateKey);
+        return {
+          ...h,
+          completedDates: exists ? list.filter((d) => d !== dateKey) : [...list, dateKey],
+        };
+      }),
+    }));
+  }, []);
+
+  const handleDeleteHabit = useCallback((habitId) => {
+    setState((prev) => ({
+      ...prev,
+      habits: prev.habits.filter((h) => h.id !== habitId),
+    }));
+  }, []);
+
+  const handleAddInbox = useCallback((text) => {
+    setState((prev) => ({
+      ...prev,
+      inbox: [
+        { id: createId('inb'), text, createdAt: new Date().toISOString() },
+        ...prev.inbox,
+      ],
+    }));
+  }, []);
+
+  const handleDeleteInbox = useCallback((id) => {
+    setState((prev) => ({
+      ...prev,
+      inbox: prev.inbox.filter((n) => n.id !== id),
+    }));
+  }, []);
+
+  const handlePromoteInboxToToday = useCallback(
+    (note) => {
+      const created = createPlannerItem({
+        title: note.text,
+        date: toDateKey(new Date()),
+        project: state.categories[0]?.id || 'Personal',
+      });
+      setState((prev) => ({
+        ...prev,
+        items: [created, ...prev.items],
+        inbox: prev.inbox.filter((n) => n.id !== note.id),
+      }));
+      showToast(
+        locale === 'en' ? '✦ Added to Today’s agenda.' : '✦ Enviado a tu agenda de Hoy.'
+      );
+    },
+    [state.categories, locale, showToast]
+  );
+
+  const handleScheduleInboxItem = useCallback(
+    (note) => {
+      openNewItemModal(toDateKey(new Date()), note.text, note.id);
+    },
+    [openNewItemModal]
+  );
+
+  const handleAddCountdown = useCallback(({ title, targetDate, emoji }) => {
+    setState((prev) => ({
+      ...prev,
+      countdowns: [
+        ...prev.countdowns,
+        {
+          id: createId('cnt'),
+          title,
+          targetDate,
+          emoji: emoji || '✦',
+          accent: '#1554D6',
+        },
+      ],
+    }));
+  }, []);
+
+  const handleDeleteCountdown = useCallback((id) => {
+    setState((prev) => ({
+      ...prev,
+      countdowns: prev.countdowns.filter((c) => c.id !== id),
+    }));
+  }, []);
+
+  const handleSetMoodForDate = useCallback((dateKey, moodId) => {
+    setState((prev) => ({
+      ...prev,
+      moodByDate: { ...prev.moodByDate, [dateKey]: moodId },
+    }));
+  }, []);
+
+  const handleApplyDayTemplate = useCallback(
+    (tpl, targetDate) => {
+      const generated = tpl.items.map((entry, idx) =>
+        createPlannerItem(
+          {
+            title: locale === 'en' ? entry.titleEn : entry.titleEs,
+            date: targetDate,
+            time: entry.time,
+            project: entry.project,
+            paperColor: entry.paperColor,
+            priority: entry.priority,
+          },
+          idx
+        )
+      );
+      setState((prev) => ({
+        ...prev,
+        items: [...generated, ...prev.items],
+      }));
+      showToast(
+        locale === 'en'
+          ? `✦ Applied "${tpl.titleEn}" (${generated.length} items).`
+          : `✦ Plantilla "${tpl.titleEs}" aplicada (${generated.length} elementos).`
+      );
+    },
+    [locale, showToast]
+  );
+
+  // --- Customization & Category Management ---
+  const handleAddCategory = useCallback(({ label, dot, bg, text }) => {
+    const id = createId('cat');
+    const newCat = { id, labelEs: label, labelEn: label, dot, bg, text };
+    setState((prev) => ({
+      ...prev,
+      categories: [...prev.categories, newCat],
+      visibleProjects: { ...prev.visibleProjects, [id]: true },
+    }));
+  }, []);
+
+  const handleDeleteCategory = useCallback((catId) => {
+    setState((prev) => {
+      const remaining = prev.categories.filter((c) => c.id !== catId);
+      if (remaining.length === 0) return prev;
+      const fallbackId = remaining[0].id;
+      return {
+        ...prev,
+        categories: remaining,
+        items: prev.items.map((i) =>
+          i.project === catId ? { ...i, project: fallbackId } : i
+        ),
+      };
+    });
+  }, []);
+
   const handleToggleProjectLayer = useCallback((projectId) => {
     setState((prev) => ({
       ...prev,
@@ -365,15 +554,11 @@ export default function App() {
   const handleShowAllLayers = useCallback(() => {
     setState((prev) => ({
       ...prev,
-      visibleProjects: { ...DEFAULT_VISIBLE_PROJECTS },
+      visibleProjects: buildDefaultVisibleProjects(prev.categories),
     }));
   }, []);
 
-  const handleChangeMotionIntensity = useCallback((intensity) => {
-    setState((prev) => ({ ...prev, motionIntensity: intensity }));
-  }, []);
-
-  // --- Persistent Focus Engine ---
+  // --- Persistent Focus Timer ---
   const handlePatchFocus = useCallback((patch) => {
     setState((prev) => ({
       ...prev,
@@ -395,12 +580,13 @@ export default function App() {
         const sessionRecord = {
           id: createId('sess'),
           itemId: active?.id || null,
-          itemTitle: active?.title || 'Bloque de enfoque libre',
-          project: active?.project || 'Estudio',
+          itemTitle:
+            active?.title ||
+            (prev.locale === 'en' ? 'Open focus block' : 'Bloque de enfoque libre'),
+          project: active?.project || prev.categories[0]?.id || 'Estudio',
           durationMinutes: minutesLogged || prev.focus.durationMinutes || 25,
           completedAt: new Date().toISOString(),
         };
-
         const durationSec = (prev.focus.durationMinutes || 25) * 60;
         return {
           ...prev,
@@ -419,9 +605,13 @@ export default function App() {
           },
         };
       });
-      showToast(`✦ Sesión de ${minutesLogged} min registrada en tu historial.`);
+      showToast(
+        locale === 'en'
+          ? `✦ Logged ${minutesLogged}m focus session.`
+          : `✦ Sesión de ${minutesLogged} min registrada.`
+      );
     },
-    [showToast]
+    [locale, showToast]
   );
 
   const focusTimer = useFocusTimer(
@@ -430,7 +620,6 @@ export default function App() {
     handleCompleteFocusSession
   );
 
-  // Sync tab title with live focus timer
   useEffect(() => {
     if (focusTimer.isRunning) {
       document.title = `${focusTimer.formattedTime} · Kairos ✦ | GRN RUVANTA®`;
@@ -439,7 +628,7 @@ export default function App() {
     }
   }, [focusTimer.isRunning, focusTimer.formattedTime]);
 
-  // --- Global Keyboard Shortcuts: Ctrl/Cmd + K, /, N ---
+  // --- Global Keyboard Shortcuts ---
   useEffect(() => {
     const onKeyDown = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -471,7 +660,16 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [commandOpen, itemModalState.open, settingsOpen, wrapUpOpen, openNewItemModal]);
 
-  // --- JSON Backup / Restore ---
+  // --- Export / Import ---
+  const handleExportIcs = () => {
+    downloadIcsCalendar(state.items, `kairos-agenda-${toDateKey(new Date())}.ics`);
+    showToast(
+      locale === 'en'
+        ? 'Calendar exported (.ics) for Apple/Google/Outlook.'
+        : 'Agenda exportada (.ics) para Apple, Google y Outlook.'
+    );
+  };
+
   const handleExportBackup = () => {
     const json = storageService.exportBackup(state);
     const blob = new Blob([json], { type: 'application/json' });
@@ -481,7 +679,7 @@ export default function App() {
     link.download = `kairos-ruvanta-backup-${toDateKey(new Date())}.json`;
     link.click();
     URL.revokeObjectURL(url);
-    showToast('Respaldo JSON descargado.');
+    showToast(locale === 'en' ? 'JSON backup downloaded.' : 'Respaldo JSON descargado.');
   };
 
   const handleImportBackup = (e) => {
@@ -492,9 +690,9 @@ export default function App() {
       try {
         const imported = storageService.importBackup(String(reader.result || ''));
         setState(imported);
-        showToast('Respaldo JSON restaurado correctamente.');
+        showToast(locale === 'en' ? 'Backup restored!' : 'Respaldo restaurado correctamente.');
       } catch {
-        showToast('El archivo JSON no tiene un formato Kairos válido.');
+        showToast(locale === 'en' ? 'Invalid JSON file.' : 'Archivo JSON inválido.');
       }
     };
     reader.readAsText(file);
@@ -502,11 +700,19 @@ export default function App() {
   };
 
   const handleResetDemo = () => {
-    if (window.confirm('¿Restablecer los datos iniciales de Kairos ✦?')) {
-      setState(storageService.resetState());
-      showToast('Espacio restablecido.');
+    const msg =
+      locale === 'en'
+        ? 'Reset Kairos ✦ to initial starter data?'
+        : '¿Restablecer los datos iniciales de Kairos ✦?';
+    if (window.confirm(msg)) {
+      setState(storageService.resetState(locale));
+      showToast(locale === 'en' ? 'Workspace reset.' : 'Espacio restablecido.');
     }
   };
+
+  const toggleLocale = useCallback(() => {
+    setState((prev) => ({ ...prev, locale: prev.locale === 'en' ? 'es' : 'en' }));
+  }, []);
 
   const todayPendingCount = useMemo(() => {
     const today = toDateKey(new Date());
@@ -542,26 +748,36 @@ export default function App() {
                     </span>
                   </div>
                   <p className="mt-0.5 font-serif italic text-[11px] text-[#F6F4EC]/65">
-                    Time with intention.
+                    {t.brandTagline}
                   </p>
                 </div>
               </div>
 
-              {/* Quick Command Palette & Create Buttons */}
-              <div className="mt-4 flex items-center gap-2">
+              {/* Search + New + Language Toggle */}
+              <div className="mt-4 flex items-center gap-1.5">
                 <button
                   id="sidebar-cmd-btn"
                   type="button"
                   onClick={() => setCommandOpen(true)}
-                  className="flex-1 inline-flex items-center justify-between rounded-xl border border-white/15 bg-white/[0.06] px-3 py-2 text-xs text-white/75 hover:bg-white/12 hover:text-white transition"
+                  className="flex-1 inline-flex items-center justify-between rounded-xl border border-white/15 bg-white/[0.06] px-2.5 py-2 text-xs text-white/75 hover:bg-white/12 hover:text-white transition"
                 >
-                  <span className="inline-flex items-center gap-2">
-                    <Search className="h-3.5 w-3.5 text-[#E5A93C]" />
-                    Buscar...
+                  <span className="inline-flex items-center gap-1.5 truncate">
+                    <Search className="h-3.5 w-3.5 text-[#E5A93C] shrink-0" />
+                    <span className="truncate">{t.common.search}</span>
                   </span>
-                  <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-white/70">
+                  <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9.5px] text-white/70">
                     ⌘K
                   </kbd>
+                </button>
+
+                <button
+                  id="sidebar-lang-toggle"
+                  type="button"
+                  onClick={toggleLocale}
+                  className="inline-flex h-9 items-center justify-center rounded-xl border border-white/15 bg-white/[0.06] px-2.5 font-display text-[10px] font-bold uppercase tracking-wider text-[#E5A93C] hover:bg-white/15 transition"
+                  title="Switch language ES / EN"
+                >
+                  {locale.toUpperCase()}
                 </button>
 
                 <button
@@ -569,17 +785,16 @@ export default function App() {
                   type="button"
                   onClick={() => openNewItemModal()}
                   className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E5A93C] text-[#0B1E42] hover:brightness-105 transition"
-                  title="Nuevo registro (atajo N)"
-                  aria-label="Nuevo registro"
+                  title={`${t.common.newRecordFull} (N)`}
                 >
                   <Plus className="h-4 w-4 stroke-[2.5]" />
                 </button>
               </div>
             </div>
 
-            {/* Primary Navigation */}
-            <nav aria-label="Navegación principal" className="flex-1 px-4 py-5 space-y-1.5">
-              {NAV_ITEMS.map((item) => {
+            {/* 5-View Primary Navigation */}
+            <nav aria-label="Main navigation" className="flex-1 px-4 py-4 space-y-1 overflow-y-auto">
+              {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeView === item.id;
                 return (
@@ -588,7 +803,7 @@ export default function App() {
                     id={`nav-desktop-${item.id}`}
                     type="button"
                     onClick={() => navigateTo(item.id)}
-                    className={`group w-full flex items-center justify-between rounded-xl px-3.5 py-3 text-left transition-all ${
+                    className={`group w-full flex items-center justify-between rounded-xl px-3.5 py-2.5 text-left transition-all ${
                       active
                         ? 'bg-[#1554D6] text-white shadow-sm'
                         : 'text-[#F6F4EC]/75 hover:bg-white/[0.07] hover:text-white'
@@ -626,6 +841,18 @@ export default function App() {
                       </span>
                     )}
 
+                    {item.id === 'tools' && state.inbox.length > 0 && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 font-display text-[10px] font-bold tabular-nums ${
+                          active
+                            ? 'bg-white/20 text-white'
+                            : 'bg-white/10 text-white/75'
+                        }`}
+                      >
+                        {state.inbox.length}
+                      </span>
+                    )}
+
                     {item.id === 'focus' && focusTimer.isRunning && (
                       <span className="rounded-full bg-[#E5A93C] px-2 py-0.5 font-display text-[10px] font-bold tabular-nums text-[#0B1E42]">
                         {focusTimer.formattedTime}
@@ -636,12 +863,11 @@ export default function App() {
               })}
             </nav>
 
-            {/* Live Focus Pill when running outside Focus */}
             {focusTimer.isRunning && activeView !== 'focus' && (
               <div className="mx-4 mb-3 rounded-xl border border-[#E5A93C]/40 bg-[#E5A93C]/12 p-3">
                 <div className="flex items-center justify-between">
                   <span className="font-display text-[10px] font-bold uppercase tracking-wider text-[#E5A93C]">
-                    ✦ Focus activo
+                    ✦ {t.common.activeFocus}
                   </span>
                   <span className="font-display text-sm font-bold tabular-nums text-white">
                     {focusTimer.formattedTime}
@@ -652,22 +878,21 @@ export default function App() {
                   onClick={() => navigateTo('focus')}
                   className="mt-2 w-full rounded-lg bg-white/10 py-1.5 text-[11px] font-medium text-white hover:bg-white/20 transition"
                 >
-                  Volver a Focus
+                  {t.common.backToFocus}
                 </button>
               </div>
             )}
 
-            {/* Sidebar Footer: Official GRN RUVANTA® Signature + Settings + PWA Install */}
+            {/* Sidebar Footer */}
             <div className="px-4 py-4 border-t border-white/10 space-y-2.5">
               {installPromptEvent && (
                 <button
-                  id="pwa-install-btn-desktop"
                   type="button"
                   onClick={handleInstallPwa}
                   className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#E5A93C] px-3 py-2 font-display text-[11px] font-bold uppercase tracking-wider text-[#0B1E42] hover:brightness-105 transition"
                 >
                   <Smartphone className="h-3.5 w-3.5" />
-                  Instalar PWA
+                  {t.common.installPwa}
                 </button>
               )}
 
@@ -675,14 +900,11 @@ export default function App() {
                 id="sidebar-settings-btn"
                 type="button"
                 onClick={() => setSettingsOpen(true)}
-                className="w-full inline-flex items-center justify-between rounded-xl border border-white/12 bg-white/[0.06] px-3 py-2 text-xs text-white/80 hover:bg-white/12 hover:text-white transition"
+                className="w-full inline-flex items-center justify-between rounded-xl border border-white/12 bg-white/[0.06] px-3 py-2 text-xs text-white/85 hover:bg-white/12 hover:text-white transition"
               >
-                <span className="inline-flex items-center gap-2">
-                  <SlidersHorizontal className="h-3.5 w-3.5 text-[#E5A93C]" />
-                  Ajustes & Respaldo
-                </span>
-                <span className="font-display text-[9px] font-bold uppercase tracking-wider text-white/55">
-                  {effectiveMotionIntensity}
+                <span className="inline-flex items-center gap-2 truncate">
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-[#E5A93C] shrink-0" />
+                  <span className="truncate">{t.common.settings}</span>
                 </span>
               </button>
 
@@ -704,7 +926,7 @@ export default function App() {
             </div>
           </aside>
 
-          {/* Hidden JSON Import Input */}
+          {/* Hidden JSON Import */}
           <input
             ref={importInputRef}
             type="file"
@@ -714,9 +936,9 @@ export default function App() {
           />
 
           {/* Mobile Top Header */}
-          <header className="lg:hidden sticky top-0 z-30 bg-[#0B1E42]/95 backdrop-blur-md text-[#F6F4EC] border-b border-white/10 px-4 py-2.5">
+          <header className="lg:hidden sticky top-0 z-30 bg-[#0B1E42]/95 backdrop-blur-md text-[#F6F4EC] border-b border-white/10 px-3.5 py-2.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F6F4EC] p-1 shadow-sm ring-1 ring-[#E5A93C]/35">
                   <img
                     src="./brand/kairos-mark.png"
@@ -725,36 +947,35 @@ export default function App() {
                   />
                 </div>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
                     <span className="font-display text-sm font-bold tracking-tight text-white">
                       Kairos <span className="text-[#E5A93C]">✦</span>
                     </span>
                     <span className="text-white/30">|</span>
-                    <span className="font-display text-[10px] font-bold tracking-[0.14em] text-white/85 uppercase truncate">
+                    <span className="font-display text-[9.5px] font-bold tracking-[0.12em] text-white/85 uppercase truncate">
                       GRN RUVANTA®
                     </span>
                   </div>
-                  <p className="font-serif italic text-[11px] text-white/65 leading-tight">
-                    Time with intention.
+                  <p className="font-serif italic text-[10.5px] text-white/65 leading-tight">
+                    {t.brandTagline}
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
-                {focusTimer.isRunning && (
-                  <button
-                    type="button"
-                    onClick={() => navigateTo('focus')}
-                    className="rounded-full bg-[#E5A93C] px-2.5 py-1 font-display text-[10px] font-bold tabular-nums text-[#0B1E42]"
-                  >
-                    ✦ {focusTimer.formattedTime}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={toggleLocale}
+                  className="inline-flex h-8 items-center justify-center rounded-lg bg-white/10 px-2 font-display text-[10px] font-bold text-[#E5A93C]"
+                  aria-label="Switch language"
+                >
+                  {locale.toUpperCase()}
+                </button>
                 <button
                   type="button"
                   onClick={() => setCommandOpen(true)}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 text-white"
-                  aria-label="Buscar o comandos"
+                  aria-label={t.common.search}
                 >
                   <Search className="h-4 w-4" />
                 </button>
@@ -762,7 +983,7 @@ export default function App() {
                   type="button"
                   onClick={() => setSettingsOpen(true)}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 text-white"
-                  aria-label="Ajustes"
+                  aria-label={t.common.settings}
                 >
                   <SlidersHorizontal className="h-4 w-4" />
                 </button>
@@ -770,7 +991,7 @@ export default function App() {
                   type="button"
                   onClick={() => openNewItemModal()}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#E5A93C] text-[#0B1E42]"
-                  aria-label="Nuevo registro"
+                  aria-label={t.common.newRecord}
                 >
                   <Plus className="h-4 w-4 stroke-[2.5]" />
                 </button>
@@ -781,47 +1002,46 @@ export default function App() {
           {/* Main Workspace Stage */}
           <main className="flex-1 lg:pl-[272px] pb-24 lg:pb-10">
             <div className="mx-auto max-w-[1380px] px-4 py-5 sm:px-6 lg:px-9 lg:py-8">
-              {/* Desktop Top Editorial Utility Strip */}
+              {/* Desktop Editorial Utility Strip */}
               <div className="hidden lg:flex items-center justify-between mb-6 pb-4 border-b border-black/[0.07]">
                 <div className="flex items-center gap-2.5 text-xs text-ink-muted">
-                  <img
-                    src="./brand/kairos-mark.png"
-                    alt="Kairos ✦"
-                    className="h-6 w-6 object-contain"
-                  />
+                  <img src="./brand/kairos-mark.png" alt="Kairos ✦" className="h-6 w-6 object-contain" />
                   <span className="font-display font-bold uppercase tracking-[0.16em] text-[#0B1E42]">
                     Kairos <span className="text-[#E5A93C]">✦</span> | GRN RUVANTA®
                   </span>
                   <span className="text-black/20">·</span>
-                  <span className="font-serif italic">Time with intention.</span>
+                  <span className="font-serif italic">{t.brandTagline}</span>
                 </div>
 
                 <div className="flex items-center gap-3 text-xs text-ink-muted">
-                  <span className="hidden xl:inline-flex items-center gap-2 text-[11px] text-ink-subtle">
-                    <kbd className="rounded border border-black/10 bg-white px-1.5 py-0.5 font-mono text-[10px]">
-                      N
-                    </kbd>{' '}
-                    Nuevo
-                    <kbd className="rounded border border-black/10 bg-white px-1.5 py-0.5 font-mono text-[10px]">
-                      /
-                    </kbd>{' '}
-                    Buscar
-                    <kbd className="rounded border border-black/10 bg-white px-1.5 py-0.5 font-mono text-[10px]">
-                      ⌘K
-                    </kbd>
-                  </span>
+                  <div className="inline-flex rounded-full border border-black/10 bg-white p-0.5 shadow-sm">
+                    <button
+                      type="button"
+                      onClick={() => setState((prev) => ({ ...prev, locale: 'es' }))}
+                      className={`rounded-full px-2.5 py-0.5 font-display text-[10px] font-bold transition ${
+                        locale === 'es' ? 'bg-[#0B1E42] text-[#E5A93C]' : 'text-ink-subtle hover:text-[#0B1E42]'
+                      }`}
+                    >
+                      ES
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setState((prev) => ({ ...prev, locale: 'en' }))}
+                      className={`rounded-full px-2.5 py-0.5 font-display text-[10px] font-bold transition ${
+                        locale === 'en' ? 'bg-[#0B1E42] text-[#E5A93C]' : 'text-ink-subtle hover:text-[#0B1E42]'
+                      }`}
+                    >
+                      EN
+                    </button>
+                  </div>
 
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-white border border-black/[0.08] px-3 py-1 font-medium text-[#0B1E42] shadow-sm">
                     <span className="text-[#E5A93C]">✦</span>
-                    {state.focus.completedCount || 0} sesiones
+                    {state.focus.completedCount || 0} {t.common.sessions}
                   </span>
 
                   <div className="flex items-center gap-1.5 pl-2 border-l border-black/10 opacity-85">
-                    <img
-                      src="./brand/grn-ruvanta-mark.png"
-                      alt="GRN Ruvanta"
-                      className="h-5 w-5 object-contain"
-                    />
+                    <img src="./brand/grn-ruvanta-mark.png" alt="GRN Ruvanta" className="h-5 w-5 object-contain" />
                     <img
                       src="./brand/grn-ruvanta-wordmark.png"
                       alt="GRN RUVANTA®"
@@ -831,7 +1051,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Active View with Controlled Crossfade Transition */}
               <AnimatePresence mode="wait">
                 <motion.div
                   key={activeView}
@@ -842,15 +1061,25 @@ export default function App() {
                 >
                   {activeView === 'calendar' && (
                     <CalendarView
+                      locale={locale}
+                      userName={state.userName}
+                      weekStartsOn={state.weekStartsOn}
+                      calendarDensity={state.calendarDensity}
+                      onChangeDensity={(d) => setState((p) => ({ ...p, calendarDensity: d }))}
+                      bannerMode={state.bannerMode}
+                      customBanners={state.customBanners}
+                      categories={state.categories}
                       items={state.items}
+                      habits={state.habits}
+                      moodByDate={state.moodByDate}
+                      onSetMoodForDate={handleSetMoodForDate}
+                      onToggleHabitDate={handleToggleHabitDate}
                       visibleProjects={state.visibleProjects}
                       onToggleProjectLayer={handleToggleProjectLayer}
                       intention={state.intention}
-                      onUpdateIntention={(val) =>
-                        setState((prev) => ({ ...prev, intention: val }))
-                      }
+                      onUpdateIntention={(val) => setState((p) => ({ ...p, intention: val }))}
                       onCreateQuickItem={handleCreateQuickItem}
-                      onOpenNewItemModal={openNewItemModal}
+                      onOpenNewItemModal={(d) => openNewItemModal(d)}
                       onOpenEditModal={openEditModal}
                       onToggleComplete={handleToggleComplete}
                       onTogglePinForDay={handleTogglePinForDay}
@@ -859,6 +1088,8 @@ export default function App() {
                       onSelectFocusItem={handleSelectFocusItem}
                       onOpenFocusView={() => navigateTo('focus')}
                       onOpenWrapUp={() => setWrapUpOpen(true)}
+                      onOpenSettings={() => setSettingsOpen(true)}
+                      onVisibleMonthChange={setActiveMonthIndex}
                       focusTimer={focusTimer}
                       motionProfile={motionProfile}
                     />
@@ -866,6 +1097,9 @@ export default function App() {
 
                   {activeView === 'week' && (
                     <WeekView
+                      locale={locale}
+                      weekStartsOn={state.weekStartsOn}
+                      categories={state.categories}
                       items={state.items}
                       visibleProjects={state.visibleProjects}
                       onToggleProjectLayer={handleToggleProjectLayer}
@@ -883,13 +1117,13 @@ export default function App() {
 
                   {activeView === 'board' && (
                     <BoardView
+                      locale={locale}
+                      categories={state.categories}
                       items={state.items}
                       visibleProjects={state.visibleProjects}
                       boardSurface={state.boardSurface}
-                      onChangeSurface={(surface) =>
-                        setState((prev) => ({ ...prev, boardSurface: surface }))
-                      }
-                      onOpenNewItemModal={openNewItemModal}
+                      onChangeSurface={(s) => setState((p) => ({ ...p, boardSurface: s }))}
+                      onOpenNewItemModal={() => openNewItemModal()}
                       onOpenEditModal={openEditModal}
                       onUpdateItem={handleUpdateItem}
                       onToggleComplete={handleToggleComplete}
@@ -902,6 +1136,8 @@ export default function App() {
 
                   {activeView === 'focus' && (
                     <FocusView
+                      locale={locale}
+                      categories={state.categories}
                       items={state.items}
                       focusTimer={focusTimer}
                       focusState={state.focus}
@@ -910,6 +1146,36 @@ export default function App() {
                       onToggleComplete={handleToggleComplete}
                       onCreateQuickItem={handleCreateQuickItem}
                       onOpenEditModal={openEditModal}
+                      ambientMode={ambientMode}
+                      ambientVolume={ambientVolume}
+                      onSelectAmbient={handleSelectAmbient}
+                      onChangeAmbientVolume={handleChangeAmbientVolume}
+                      motionProfile={motionProfile}
+                    />
+                  )}
+
+                  {activeView === 'tools' && (
+                    <ToolsView
+                      locale={locale}
+                      habits={state.habits}
+                      inbox={state.inbox}
+                      countdowns={state.countdowns}
+                      onAddHabit={handleAddHabit}
+                      onToggleHabitDate={handleToggleHabitDate}
+                      onDeleteHabit={handleDeleteHabit}
+                      onAddInbox={handleAddInbox}
+                      onPromoteInboxToToday={handlePromoteInboxToToday}
+                      onScheduleInboxItem={handleScheduleInboxItem}
+                      onDeleteInbox={handleDeleteInbox}
+                      onAddCountdown={handleAddCountdown}
+                      onDeleteCountdown={handleDeleteCountdown}
+                      onApplyDayTemplate={handleApplyDayTemplate}
+                      onExportIcs={handleExportIcs}
+                      onExportJson={handleExportBackup}
+                      ambientMode={ambientMode}
+                      ambientVolume={ambientVolume}
+                      onSelectAmbient={handleSelectAmbient}
+                      onChangeAmbientVolume={handleChangeAmbientVolume}
                       motionProfile={motionProfile}
                     />
                   )}
@@ -918,13 +1184,13 @@ export default function App() {
             </div>
           </main>
 
-          {/* Mobile Bottom Navigation Bar */}
+          {/* 5-Tab Mobile Bottom Navigation Bar */}
           <nav
-            aria-label="Navegación móvil"
-            className="lg:hidden fixed inset-x-0 bottom-0 z-40 border-t border-black/10 bg-white/95 backdrop-blur-md px-2 pt-2 pb-safe shadow-[0_-6px_24px_-12px_rgba(11,30,66,0.2)]"
+            aria-label="Mobile navigation"
+            className="lg:hidden fixed inset-x-0 bottom-0 z-40 border-t border-black/10 bg-white/95 backdrop-blur-md px-1.5 pt-2 pb-safe shadow-[0_-6px_24px_-12px_rgba(11,30,66,0.2)]"
           >
-            <div className="mx-auto grid max-w-md grid-cols-4 gap-1">
-              {NAV_ITEMS.map((item) => {
+            <div className="mx-auto grid max-w-md grid-cols-5 gap-0.5">
+              {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeView === item.id;
                 return (
@@ -938,21 +1204,21 @@ export default function App() {
                     }`}
                   >
                     <span
-                      className={`flex h-8 w-12 items-center justify-center rounded-full transition ${
+                      className={`flex h-7 w-10 items-center justify-center rounded-full transition ${
                         active ? 'bg-[#EEF4FF]' : ''
                       }`}
                     >
-                      <Icon className="h-[19px] w-[19px]" />
+                      <Icon className="h-[18px] w-[18px]" />
                     </span>
                     <span
-                      className={`mt-0.5 font-display text-[10px] tracking-wide ${
+                      className={`mt-0.5 font-display text-[9.5px] tracking-wide ${
                         active ? 'font-bold text-[#0B1E42]' : 'font-semibold'
                       }`}
                     >
                       {item.shortLabel}
                     </span>
                     {active && (
-                      <span className="absolute -top-2 h-0.5 w-8 rounded-full bg-[#E5A93C]" />
+                      <span className="absolute -top-2 h-0.5 w-7 rounded-full bg-[#E5A93C]" />
                     )}
                   </button>
                 );
@@ -960,13 +1226,18 @@ export default function App() {
             </div>
           </nav>
 
-          {/* Unified Modals & Overlays */}
+          {/* Modals & Overlays */}
           <ItemModal
             isOpen={itemModalState.open}
+            locale={locale}
+            categories={state.categories}
             item={itemModalState.item}
             defaultDate={itemModalState.defaultDate}
+            prefillTitle={itemModalState.prefillTitle}
             motionProfile={motionProfile}
-            onClose={() => setItemModalState((s) => ({ ...s, open: false }))}
+            onClose={() =>
+              setItemModalState((s) => ({ ...s, open: false, prefillTitle: '', sourceInboxId: null }))
+            }
             onSave={handleSaveItem}
             onDelete={handleDeleteItem}
             onConvertNotesToTasks={handleConvertNotesToTasks}
@@ -978,6 +1249,8 @@ export default function App() {
 
           <CommandPalette
             isOpen={commandOpen}
+            locale={locale}
+            categories={state.categories}
             items={state.items}
             motionProfile={motionProfile}
             onClose={() => setCommandOpen(false)}
@@ -985,6 +1258,7 @@ export default function App() {
             onNewItem={() => openNewItemModal()}
             onOpenItem={openEditModal}
             onToggleFocus={focusTimer.toggleRunning}
+            onToggleLocale={toggleLocale}
             onOpenWrapUp={() => setWrapUpOpen(true)}
             onOpenSettings={() => setSettingsOpen(true)}
             isFocusRunning={focusTimer.isRunning}
@@ -992,13 +1266,44 @@ export default function App() {
 
           <SettingsModal
             isOpen={settingsOpen}
+            locale={locale}
+            onChangeLocale={(loc) => setState((p) => ({ ...p, locale: loc }))}
+            userName={state.userName}
+            onChangeUserName={(name) => setState((p) => ({ ...p, userName: name }))}
+            weekStartsOn={state.weekStartsOn}
+            onChangeWeekStart={(ws) => setState((p) => ({ ...p, weekStartsOn: ws }))}
+            theme={state.theme}
+            onChangeTheme={(th) => setState((p) => ({ ...p, theme: th }))}
+            bannerMode={state.bannerMode}
+            onChangeBannerMode={(bm) => setState((p) => ({ ...p, bannerMode: bm }))}
+            activeMonthIndex={activeMonthIndex}
+            customBanners={state.customBanners}
+            onSetCustomBanner={(key, dataUrl) => {
+              setState((p) => ({
+                ...p,
+                bannerMode: 'artwork',
+                customBanners: { ...p.customBanners, [key]: dataUrl },
+              }));
+              showToast(locale === 'en' ? '✦ Custom month artwork saved.' : '✦ Portada personalizada guardada.');
+            }}
+            onClearCustomBanner={(key) => {
+              setState((p) => {
+                const next = { ...p.customBanners };
+                delete next[key];
+                return { ...p, customBanners: next };
+              });
+            }}
+            categories={state.categories}
+            onAddCategory={handleAddCategory}
+            onDeleteCategory={handleDeleteCategory}
             motionIntensity={state.motionIntensity}
             motionProfile={motionProfile}
             visibleProjects={state.visibleProjects}
-            onChangeMotionIntensity={handleChangeMotionIntensity}
+            onChangeMotionIntensity={(m) => setState((p) => ({ ...p, motionIntensity: m }))}
             onToggleProjectLayer={handleToggleProjectLayer}
             onShowAllLayers={handleShowAllLayers}
             onExportBackup={handleExportBackup}
+            onExportIcs={handleExportIcs}
             onTriggerImport={() => importInputRef.current?.click()}
             onResetDemo={handleResetDemo}
             storageNotice={toast}
@@ -1007,6 +1312,7 @@ export default function App() {
 
           <DayWrapUpModal
             isOpen={wrapUpOpen}
+            locale={locale}
             items={state.items}
             recentSessions={state.focus.recentSessions}
             motionProfile={motionProfile}
@@ -1014,7 +1320,7 @@ export default function App() {
             onClose={() => setWrapUpOpen(false)}
           />
 
-          {/* Floating Editorial Toast */}
+          {/* Floating Toast */}
           <AnimatePresence>
             {toast && (
               <motion.div

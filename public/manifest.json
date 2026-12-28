@@ -53,8 +53,14 @@
     {
       "name": "Modo Enfoque",
       "short_name": "Enfoque",
-      "description": "Iniciar sesión Pomodoro",
+      "description": "Iniciar sesión Focus",
       "url": "./#focus"
+    },
+    {
+      "name": "Utilería y Hábitos",
+      "short_name": "Tools",
+      "description": "Hábitos, captura rápida, hitos y .ics",
+      "url": "./#tools"
     }
   ]
 }

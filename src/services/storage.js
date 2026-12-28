@@ -1,17 +1,18 @@
 /**
- * Kairos ✦ | GRN RUVANTA® — Storage Adapter Layer
+ * Kairos ✦ | GRN RUVANTA® — Storage Adapter Layer (v3)
  * ---------------------------------------------------------------------------
- * Wraps `localStorage` around the unified `KairosPlannerState` defined in
- * `src/lib/planner.ts`, including seamless migration from legacy v1 state and
- * JSON export/import backup. Swap `localStorageAdapter` with a Firebase or
- * Supabase adapter without touching any React views.
+ * Seamless localStorage persistence with automatic migration from v1/v2 state
+ * and full JSON export/import backup. Isolated for future Firebase / Supabase
+ * or Microsoft Graph / Google Calendar sync.
  */
 
 import {
   BOARD_SURFACES,
+  DEFAULT_CATEGORIES,
   DEFAULT_VISIBLE_PROJECTS,
   PAPER_COLORS,
   PROJECTS,
+  buildDefaultVisibleProjects,
   createId,
   createInitialPlannerState,
   createPlannerItem,
@@ -19,11 +20,13 @@ import {
   toDateKey,
 } from '../lib/planner';
 
+const STORAGE_KEY_V3 = 'kairos_grn_ruvanta_state_v3';
 const STORAGE_KEY_V2 = 'kairos_grn_ruvanta_state_v2';
 const STORAGE_KEY_V1 = 'kairos_grn_ruvanta_state_v1';
 
 export {
   BOARD_SURFACES,
+  DEFAULT_CATEGORIES,
   DEFAULT_VISIBLE_PROJECTS,
   PAPER_COLORS,
   PROJECTS,
@@ -31,111 +34,60 @@ export {
   toDateKey,
 };
 
-function mapLegacyTagToProject(tag) {
-  switch (tag) {
-    case 'Estrategia':
-      return 'GRN';
-    case 'Diseño':
-      return 'Clientes';
-    case 'Profundo':
-      return 'Estudio';
-    case 'Personal':
-      return 'Personal';
-    default:
-      return 'Trabajo';
+function detectBrowserLocale() {
+  try {
+    const lang = (navigator.language || 'es').toLowerCase();
+    return lang.startsWith('en') ? 'en' : 'es';
+  } catch {
+    return 'es';
   }
-}
-
-/**
- * Migrates legacy v1 `{ tasks, notes, pomodoro }` records into unified v2 `items[]`.
- */
-function migrateV1State(legacy) {
-  const base = createInitialPlannerState();
-  const migratedItems = [];
-  const pinnedDates = new Set();
-
-  if (Array.isArray(legacy.tasks)) {
-    legacy.tasks.forEach((task, idx) => {
-      const date = task.date || toDateKey(new Date());
-      const shouldPin = task.priority === 'high' && !pinnedDates.has(date);
-      if (shouldPin) pinnedDates.add(date);
-
-      migratedItems.push(
-        createPlannerItem(
-          {
-            id: task.id || createId('item'),
-            title: task.title || 'Tarea migrada',
-            notes: task.notes || '',
-            date,
-            time: '',
-            project: mapLegacyTagToProject(task.tag),
-            paperColor: task.priority === 'high' ? 'gold' : 'white',
-            pinnedForDay: shouldPin,
-            completed: Boolean(task.completed),
-            priority: task.priority === 'high',
-            estimatedPomodoros: task.estimatedPomodoros || 2,
-            completedPomodoros: task.completedPomodoros || 0,
-            createdAt: task.createdAt,
-          },
-          idx
-        )
-      );
-    });
-  }
-
-  if (Array.isArray(legacy.notes)) {
-    legacy.notes.forEach((note, idx) => {
-      migratedItems.push(
-        createPlannerItem(
-          {
-            id: note.id || createId('item'),
-            title: note.title || 'Nota de tablero',
-            notes: note.content || '',
-            date: toDateKey(new Date()),
-            time: '',
-            project: 'GRN',
-            paperColor: note.color || 'cream',
-            pinnedForDay: false,
-            completed: false,
-            priority: Boolean(note.pinned),
-            boardX: typeof note.x === 'number' ? note.x : 36 + idx * 40,
-            boardY: typeof note.y === 'number' ? note.y : 36 + idx * 40,
-            zIndex: note.zIndex || idx + 1,
-          },
-          migratedItems.length
-        )
-      );
-    });
-  }
-
-  return {
-    ...base,
-    intention: legacy.intention || base.intention,
-    items: migratedItems.length > 0 ? migratedItems : base.items,
-    boardSurface: legacy.boardSurface || base.boardSurface,
-    focus: {
-      ...base.focus,
-      durationMinutes: legacy.pomodoro?.focusMinutes || 25,
-      remainingSeconds: (legacy.pomodoro?.focusMinutes || 25) * 60,
-      activeItemId: legacy.pomodoro?.activeTaskId || migratedItems[0]?.id || null,
-      sessionNote: legacy.pomodoro?.sessionNote || base.focus.sessionNote,
-      soundEnabled: legacy.pomodoro?.soundEnabled !== false,
-      completedCount: legacy.pomodoro?.completedSessions || 0,
-    },
-  };
 }
 
 function normalizeState(raw) {
-  const fallback = createInitialPlannerState();
+  const defaultLocale = raw?.locale === 'en' || raw?.locale === 'es' ? raw.locale : detectBrowserLocale();
+  const fallback = createInitialPlannerState(defaultLocale);
   if (!raw || typeof raw !== 'object') return fallback;
 
-  // Support importing either v2 or legacy v1 payloads
-  if (!Array.isArray(raw.items) && (Array.isArray(raw.tasks) || Array.isArray(raw.notes))) {
-    return migrateV1State(raw);
+  // Migrate v1 `{ tasks, notes }` if imported
+  let rawItems = Array.isArray(raw.items) ? raw.items : null;
+  if (!rawItems && (Array.isArray(raw.tasks) || Array.isArray(raw.notes))) {
+    rawItems = [
+      ...(Array.isArray(raw.tasks)
+        ? raw.tasks.map((t, idx) =>
+            createPlannerItem(
+              {
+                id: t.id,
+                title: t.title,
+                date: t.date,
+                completed: t.completed,
+                priority: t.priority === 'high',
+                project: 'Trabajo',
+              },
+              idx
+            )
+          )
+        : []),
+      ...(Array.isArray(raw.notes)
+        ? raw.notes.map((n, idx) =>
+            createPlannerItem(
+              {
+                id: n.id,
+                title: n.title,
+                notes: n.content,
+                paperColor: n.color,
+                boardX: n.x,
+                boardY: n.y,
+                project: 'Personal',
+              },
+              idx + 10
+            )
+          )
+        : []),
+    ];
   }
 
-  const normalizedItems = Array.isArray(raw.items)
-    ? raw.items.map((item, idx) => {
+  const normalizedItems = Array.isArray(rawItems)
+    ? rawItems.map((item, idx) => {
         const clean = createPlannerItem(item, idx);
         return {
           ...clean,
@@ -144,16 +96,19 @@ function normalizeState(raw) {
       })
     : fallback.items;
 
-  // Enforce max 1 pinned item per ISO date during load/import
+  // Enforce max 1 pinned item per ISO date
   const seenPinnedDates = new Set();
   const sanitizedItems = normalizedItems.map((item) => {
     if (!item.pinnedForDay) return item;
-    if (seenPinnedDates.has(item.date)) {
-      return { ...item, pinnedForDay: false };
-    }
+    if (seenPinnedDates.has(item.date)) return { ...item, pinnedForDay: false };
     seenPinnedDates.add(item.date);
     return item;
   });
+
+  const categories =
+    Array.isArray(raw.categories) && raw.categories.length > 0
+      ? raw.categories
+      : fallback.categories;
 
   const focusRaw = raw.focus || {};
   const durationMinutes = Math.max(1, Math.min(60, Number(focusRaw.durationMinutes) || 25));
@@ -161,8 +116,23 @@ function normalizeState(raw) {
   return {
     ...fallback,
     ...raw,
-    version: 2,
+    version: 3,
+    locale: raw.locale === 'en' ? 'en' : 'es',
+    theme: ['editorial', 'midnight', 'ivory', 'terracotta'].includes(raw.theme)
+      ? raw.theme
+      : fallback.theme,
+    weekStartsOn: raw.weekStartsOn === 'sun' ? 'sun' : 'mon',
+    calendarDensity: raw.calendarDensity === 'compact' ? 'compact' : 'editorial',
+    bannerMode: raw.bannerMode === 'minimal' ? 'minimal' : 'artwork',
+    customBanners:
+      raw.customBanners && typeof raw.customBanners === 'object' ? raw.customBanners : {},
+    userName: typeof raw.userName === 'string' ? raw.userName : '',
+    categories,
     items: sanitizedItems,
+    habits: Array.isArray(raw.habits) ? raw.habits : fallback.habits,
+    inbox: Array.isArray(raw.inbox) ? raw.inbox : fallback.inbox,
+    countdowns: Array.isArray(raw.countdowns) ? raw.countdowns : fallback.countdowns,
+    moodByDate: raw.moodByDate && typeof raw.moodByDate === 'object' ? raw.moodByDate : fallback.moodByDate,
     boardSurface: ['cream', 'grid', 'cork'].includes(raw.boardSurface)
       ? raw.boardSurface
       : fallback.boardSurface,
@@ -170,7 +140,7 @@ function normalizeState(raw) {
       ? raw.motionIntensity
       : fallback.motionIntensity,
     visibleProjects: {
-      ...DEFAULT_VISIBLE_PROJECTS,
+      ...buildDefaultVisibleProjects(categories),
       ...(raw.visibleProjects || {}),
     },
     focus: {
@@ -195,11 +165,14 @@ const localStorageAdapter = {
 
   read() {
     try {
+      const rawV3 = window.localStorage.getItem(STORAGE_KEY_V3);
+      if (rawV3) return JSON.parse(rawV3);
+
       const rawV2 = window.localStorage.getItem(STORAGE_KEY_V2);
       if (rawV2) return JSON.parse(rawV2);
 
       const rawV1 = window.localStorage.getItem(STORAGE_KEY_V1);
-      if (rawV1) return migrateV1State(JSON.parse(rawV1));
+      if (rawV1) return JSON.parse(rawV1);
 
       return null;
     } catch (error) {
@@ -210,7 +183,7 @@ const localStorageAdapter = {
 
   write(state) {
     try {
-      window.localStorage.setItem(STORAGE_KEY_V2, JSON.stringify(state));
+      window.localStorage.setItem(STORAGE_KEY_V3, JSON.stringify(state));
       return true;
     } catch (error) {
       console.warn('[Kairos Storage] Failed writing localStorage:', error);
@@ -220,7 +193,7 @@ const localStorageAdapter = {
 
   clear() {
     try {
-      window.localStorage.removeItem(STORAGE_KEY_V2);
+      window.localStorage.removeItem(STORAGE_KEY_V3);
       return true;
     } catch (error) {
       console.warn('[Kairos Storage] Failed clearing localStorage:', error);
@@ -234,7 +207,9 @@ export const storageService = {
 
   loadState() {
     const saved = localStorageAdapter.read();
-    const state = saved ? normalizeState(saved) : createInitialPlannerState();
+    const state = saved
+      ? normalizeState(saved)
+      : createInitialPlannerState(detectBrowserLocale());
     localStorageAdapter.write(state);
     return state;
   },
@@ -246,9 +221,9 @@ export const storageService = {
     });
   },
 
-  resetState() {
+  resetState(locale = 'es') {
     localStorageAdapter.clear();
-    const fresh = createInitialPlannerState();
+    const fresh = createInitialPlannerState(locale);
     localStorageAdapter.write(fresh);
     return fresh;
   },
@@ -257,7 +232,7 @@ export const storageService = {
     return JSON.stringify(
       {
         brand: 'Kairos ✦ | GRN RUVANTA®',
-        schemaVersion: 2,
+        schemaVersion: 3,
         exportedAt: new Date().toISOString(),
         data: state,
       },
@@ -269,11 +244,8 @@ export const storageService = {
   importBackup(jsonText) {
     const parsed = JSON.parse(jsonText);
     const payload = parsed?.data && typeof parsed.data === 'object' ? parsed.data : parsed;
-    if (
-      !payload ||
-      (!Array.isArray(payload.items) && !Array.isArray(payload.tasks))
-    ) {
-      throw new Error('Formato de respaldo Kairos inválido.');
+    if (!payload || (!Array.isArray(payload.items) && !Array.isArray(payload.tasks))) {
+      throw new Error('Invalid Kairos backup format.');
     }
     const normalized = normalizeState(payload);
     localStorageAdapter.write(normalized);

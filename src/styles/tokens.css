@@ -1,10 +1,10 @@
 /* ==========================================================================
-   Kairos ✦ | GRN RUVANTA® — Editorial Design System Tokens
+   Kairos ✦ | GRN RUVANTA® — Editorial Design System Tokens & Theme Presets
    "Time with intention."
    ========================================================================== */
 
 :root {
-  /* Core Brand Palette (GRN Ruvanta) */
+  /* Core Brand Palette (GRN Ruvanta — Default Editorial Cream) */
   --bg-canvas: #F6F4EC;        /* Papel Crema Editorial */
   --bg-card: #FFFFFF;          /* Blanco Puro */
   --brand-primary: #1554D6;    /* Azul Ruvanta */
@@ -47,4 +47,86 @@
   /* Safe-area helpers for Mobile PWA */
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-top: env(safe-area-inset-top, 0px);
+}
+
+/* Theme Preset 2: Gallery Ivory (Ultra-clean crisp light museum paper) */
+[data-theme='ivory'] {
+  --bg-canvas: #FAF9F5;
+  --bg-card: #FFFFFF;
+  --bg-paper-soft: #F4F3EE;
+  --brand-primary: #1554D6;
+  --brand-secondary: #141923;
+}
+
+/* Theme Preset 3: Warm Atelier (Sunlit Terracotta & Cream studio) */
+[data-theme='terracotta'] {
+  --bg-canvas: #F4EDE2;
+  --bg-card: #FFFDF9;
+  --bg-paper-soft: #F9F4EC;
+  --brand-primary: #1554D6;
+  --brand-secondary: #0B1E42;
+  --accent-gold: #D8942E;
+}
+
+/* Theme Preset 4: Midnight Navy (Editorial dark mode built on #0B1E42) */
+[data-theme='midnight'] {
+  --bg-canvas: #0D1628;
+  --bg-card: #15223B;
+  --bg-canvas-deep: #09101E;
+  --bg-paper-soft: #1B2A47;
+  --text-main: #F3F0E6;
+  --text-muted: #B6BFCE;
+  --text-subtle: #8592A8;
+  --border-hairline: rgba(246, 244, 236, 0.12);
+  --border-medium: rgba(246, 244, 236, 0.2);
+  --shadow-editorial: 0 2px 6px rgba(0, 0, 0, 0.35), 0 12px 28px -10px rgba(0, 0, 0, 0.5);
+  --shadow-card: 0 2px 4px rgba(0, 0, 0, 0.28), 0 6px 16px -4px rgba(0, 0, 0, 0.4);
+}
+
+/* Harmonized dark-surface adaptations for Midnight theme */
+[data-theme='midnight'] .editorial-card {
+  background-color: var(--bg-card);
+  border-color: var(--border-hairline);
+  color: var(--text-main);
+}
+
+[data-theme='midnight'] .editorial-canvas {
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(rgba(229, 169, 60, 0.08) 0.75px, transparent 0.75px);
+}
+
+[data-theme='midnight'] .bg-white,
+[data-theme='midnight'] .bg-\[\#FAF9F4\],
+[data-theme='midnight'] .bg-\[\#FAF9F4\]\/80,
+[data-theme='midnight'] .bg-\[\#FAF9F4\]\/85,
+[data-theme='midnight'] .bg-\[\#FAF9F4\]\/65,
+[data-theme='midnight'] .bg-\[\#FAF9F4\]\/60,
+[data-theme='midnight'] .bg-\[\#F6F4EC\] {
+  background-color: #162440 !important;
+  color: #F3F0E6;
+  border-color: rgba(246, 244, 236, 0.12) !important;
+}
+
+[data-theme='midnight'] .text-\[\#0B1E42\],
+[data-theme='midnight'] .text-\[\#1C1B18\] {
+  color: #F6F4EC !important;
+}
+
+[data-theme='midnight'] .bg-\[\#FFFBF2\],
+[data-theme='midnight'] .bg-\[\#FFF5DC\] {
+  background-color: rgba(229, 169, 60, 0.16) !important;
+  color: #F7D07A !important;
+}
+
+[data-theme='midnight'] .bg-\[\#EEF4FF\]\/45,
+[data-theme='midnight'] .bg-\[\#EEF4FF\]\/70,
+[data-theme='midnight'] .bg-\[\#EEF4FF\] {
+  background-color: rgba(21, 84, 214, 0.24) !important;
+  color: #DCE8FF !important;
+}
+
+[data-theme='midnight'] input,
+[data-theme='midnight'] textarea,
+[data-theme='midnight'] select {
+  color: #F6F4EC;
 }

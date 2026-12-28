@@ -13,20 +13,24 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {
+  DEFAULT_CATEGORIES,
   PAPER_COLORS,
   PREP_MINUTE_OPTIONS,
-  PROJECTS,
   detectMeetingPlatform,
   getMeetingPlatformMeta,
   getPrepStartTime,
   normalizeMeetingUrl,
   toDateKey,
 } from '../lib/planner';
+import { getCopy } from '../lib/i18n';
 
 export default function ItemModal({
   isOpen,
-  item, // null for create mode
+  locale = 'es',
+  categories = DEFAULT_CATEGORIES,
+  item,
   defaultDate,
+  prefillTitle = '',
   motionProfile,
   onClose,
   onSave,
@@ -34,13 +38,15 @@ export default function ItemModal({
   onConvertNotesToTasks,
   onFocusItem,
 }) {
+  const t = getCopy(locale);
+  const tm = t.itemModal;
   const isEditing = Boolean(item?.id);
 
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
   const [date, setDate] = useState(defaultDate || toDateKey(new Date()));
   const [time, setTime] = useState('');
-  const [project, setProject] = useState('Trabajo');
+  const [project, setProject] = useState(categories[0]?.id || 'Personal');
   const [paperColor, setPaperColor] = useState('white');
   const [pinnedForDay, setPinnedForDay] = useState(false);
   const [priority, setPriority] = useState(false);
@@ -56,25 +62,25 @@ export default function ItemModal({
       setNotes(item.notes || '');
       setDate(item.date || defaultDate || toDateKey(new Date()));
       setTime(item.time || '');
-      setProject(item.project || 'Trabajo');
+      setProject(item.project || categories[0]?.id || 'Personal');
       setPaperColor(item.paperColor || 'white');
       setPinnedForDay(Boolean(item.pinnedForDay));
       setPriority(Boolean(item.priority));
       setMeetingUrl(item.meetingUrl || '');
       setPrepMinutes(Number(item.prepMinutes) || 0);
     } else {
-      setTitle('');
+      setTitle(prefillTitle || '');
       setNotes('');
       setDate(defaultDate || toDateKey(new Date()));
       setTime('');
-      setProject('Trabajo');
+      setProject(categories[0]?.id || 'Personal');
       setPaperColor('white');
       setPinnedForDay(false);
       setPriority(false);
       setMeetingUrl('');
       setPrepMinutes(0);
     }
-  }, [isOpen, item, defaultDate]);
+  }, [isOpen, item, defaultDate, prefillTitle, categories]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -122,7 +128,7 @@ export default function ItemModal({
     const baseRecord = {
       ...(item || {}),
       id: item?.id || 'draft',
-      title: title.trim() || 'Reunión',
+      title: title.trim() || (locale === 'en' ? 'Meeting' : 'Reunión'),
       notes,
       date: date || toDateKey(new Date()),
       project,
@@ -131,7 +137,11 @@ export default function ItemModal({
     };
     const count = onConvertNotesToTasks(baseRecord);
     if (count > 0) {
-      setConvertFeedback(`✦ Se crearon ${count} ${count === 1 ? 'tarea' : 'tareas'} desde tus notas.`);
+      setConvertFeedback(
+        locale === 'en'
+          ? `✦ Created ${count} ${count === 1 ? 'task' : 'tasks'} from your notes.`
+          : `✦ Se crearon ${count} ${count === 1 ? 'tarea' : 'tareas'} desde tus notas.`
+      );
     }
   };
 
@@ -157,14 +167,13 @@ export default function ItemModal({
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-xl overflow-hidden rounded-[22px] border border-black/12 bg-white shadow-lifted my-auto"
           >
-            {/* Header */}
             <div className="flex items-center justify-between gap-3 bg-[#0B1E42] px-6 py-4 text-[#F6F4EC]">
               <div>
                 <p className="font-display text-[10px] font-bold uppercase tracking-[0.18em] text-[#E5A93C]">
-                  ✦ {isEditing ? 'Editar registro Kairos' : 'Nuevo registro unificado'}
+                  ✦ {isEditing ? tm.editEyebrow : tm.newEyebrow}
                 </p>
                 <h2 id="item-modal-heading" className="font-serif text-xl font-bold text-white">
-                  {isEditing ? 'Detalle & Gestión' : 'Nota, Tarea o Reunión'}
+                  {isEditing ? tm.editTitle : tm.newTitle}
                 </h2>
               </div>
 
@@ -177,17 +186,16 @@ export default function ItemModal({
                       onClose();
                     }}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-[#1554D6] transition"
-                    title="Abrir en Focus"
                   >
                     <Target className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Enfocar</span>
+                    <span className="hidden sm:inline">{t.common.focus}</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={onClose}
                   className="rounded-lg p-1.5 text-white/70 hover:bg-white/10 hover:text-white transition"
-                  aria-label="Cerrar"
+                  aria-label={t.common.close}
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -195,14 +203,13 @@ export default function ItemModal({
             </div>
 
             <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 max-h-[82vh] overflow-y-auto">
-              {/* Title + Pin Toggle */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <label
                     htmlFor="item-title-input"
                     className="font-display text-[10px] font-bold uppercase tracking-[0.16em] text-ink-subtle"
                   >
-                    Título
+                    {tm.titleLabel}
                   </label>
                   <div className="flex items-center gap-1.5">
                     <motion.button
@@ -216,10 +223,9 @@ export default function ItemModal({
                           ? 'bg-[#E5A93C] text-[#0B1E42] shadow-sm'
                           : 'border border-black/12 bg-[#FAF9F4] text-ink-muted hover:border-[#E5A93C]'
                       }`}
-                      title="Máximo 1 nota fijada al frente por día"
                     >
                       <Pin className="h-3 w-3" />
-                      {pinnedForDay ? 'Fijada del día ✦' : 'Fijar hoy'}
+                      {pinnedForDay ? tm.pinnedToday : tm.pinToday}
                     </motion.button>
 
                     <button
@@ -231,7 +237,7 @@ export default function ItemModal({
                           : 'border border-black/12 bg-[#FAF9F4] text-ink-muted hover:border-[#0B1E42]'
                       }`}
                     >
-                      ✦ Prioridad
+                      ✦ {tm.priority}
                     </button>
                   </div>
                 </div>
@@ -243,19 +249,18 @@ export default function ItemModal({
                   autoFocus
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Ej. Revisión de proyecto o sesión con cliente..."
+                  placeholder={tm.titlePlaceholder}
                   className="w-full rounded-xl border border-black/15 bg-[#FAF9F4] px-3.5 py-2.5 text-sm font-medium text-[#1C1B18] placeholder:text-ink-subtle focus:border-[#1554D6] focus:bg-white focus:outline-none"
                 />
               </div>
 
-              {/* Date, Time, Project */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
                   <label
                     htmlFor="item-date-input"
                     className="mb-1 flex items-center gap-1 font-display text-[10px] font-bold uppercase tracking-[0.14em] text-ink-subtle"
                   >
-                    <Calendar className="h-3 w-3" /> Fecha
+                    <Calendar className="h-3 w-3" /> {tm.dateLabel}
                   </label>
                   <input
                     id="item-date-input"
@@ -271,7 +276,7 @@ export default function ItemModal({
                     htmlFor="item-time-input"
                     className="mb-1 flex items-center gap-1 font-display text-[10px] font-bold uppercase tracking-[0.14em] text-ink-subtle"
                   >
-                    <Clock className="h-3 w-3" /> Hora
+                    <Clock className="h-3 w-3" /> {tm.timeLabel}
                   </label>
                   <input
                     id="item-time-input"
@@ -287,7 +292,7 @@ export default function ItemModal({
                     htmlFor="item-project-select"
                     className="mb-1 block font-display text-[10px] font-bold uppercase tracking-[0.14em] text-ink-subtle"
                   >
-                    Proyecto / Capa
+                    {tm.categoryLabel}
                   </label>
                   <select
                     id="item-project-select"
@@ -295,19 +300,18 @@ export default function ItemModal({
                     onChange={(e) => setProject(e.target.value)}
                     className="w-full rounded-xl border border-black/12 bg-[#FAF9F4] px-3 py-2 text-xs font-medium text-[#1C1B18] focus:border-[#1554D6] focus:bg-white focus:outline-none"
                   >
-                    {PROJECTS.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.label}
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {locale === 'en' ? c.labelEn : c.labelEs}
                       </option>
                     ))}
                   </select>
                 </div>
               </div>
 
-              {/* Paper Color Selector */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-black/[0.08] bg-[#FAF9F4] px-3.5 py-2.5">
                 <span className="font-display text-[10px] font-bold uppercase tracking-[0.14em] text-ink-subtle">
-                  Papel de tarjeta
+                  {tm.paperLabel}
                 </span>
                 <div className="flex items-center gap-2">
                   {PAPER_COLORS.map((c) => (
@@ -315,8 +319,7 @@ export default function ItemModal({
                       key={c.id}
                       type="button"
                       onClick={() => setPaperColor(c.id)}
-                      title={c.label}
-                      aria-label={`Papel ${c.label}`}
+                      title={locale === 'en' ? c.labelEn : c.labelEs}
                       className={`h-5 w-5 rounded-full border transition-transform ${
                         paperColor === c.id
                           ? 'scale-125 ring-2 ring-[#E5A93C] ring-offset-1'
@@ -331,12 +334,11 @@ export default function ItemModal({
                 </div>
               </div>
 
-              {/* Meetings Management Layer (Teams / Google Meet / Zoom) */}
               <div className="rounded-2xl border border-black/10 bg-[#F6F4EC]/75 p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-display text-[10px] font-bold uppercase tracking-[0.16em] text-[#0B1E42]">
                     <Video className="h-3.5 w-3.5 text-[#1554D6]" />
-                    Reunión (Teams · Meet · Zoom)
+                    {tm.meetingHeader}
                   </span>
 
                   {platformMeta && (
@@ -349,7 +351,7 @@ export default function ItemModal({
                           borderColor: platformMeta.border,
                         }}
                       >
-                        Detectado: {platformMeta.fullLabel}
+                        {tm.detected}: {platformMeta.fullLabel}
                       </span>
                       <a
                         href={normalizeMeetingUrl(meetingUrl)}
@@ -357,7 +359,7 @@ export default function ItemModal({
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 rounded-full bg-[#1554D6] px-2.5 py-0.5 font-display text-[10px] font-bold uppercase text-white hover:bg-[#1044B2] transition"
                       >
-                        Unirse <ExternalLink className="h-2.5 w-2.5" />
+                        {t.common.join} <ExternalLink className="h-2.5 w-2.5" />
                       </a>
                     </div>
                   )}
@@ -374,9 +376,11 @@ export default function ItemModal({
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] font-medium text-ink-muted">
-                    Margen de preparación:{' '}
+                    {tm.prepLabel}:{' '}
                     {prepStart && (
-                      <strong className="text-[#0B1E42]">inicio {prepStart}</strong>
+                      <strong className="text-[#0B1E42]">
+                        {tm.prepStart} {prepStart}
+                      </strong>
                     )}
                   </span>
                   <div className="flex flex-wrap items-center gap-1">
@@ -391,21 +395,20 @@ export default function ItemModal({
                             : 'bg-white border border-black/10 text-ink-muted hover:text-[#0B1E42]'
                         }`}
                       >
-                        {mins === 0 ? 'Sin prep' : `${mins}m`}
+                        {mins === 0 ? tm.noPrep : `${mins}m`}
                       </button>
                     ))}
                   </div>
                 </div>
               </div>
 
-              {/* Notes + 1-Click Meeting Notes -> Tasks */}
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label
                     htmlFor="item-notes-textarea"
                     className="font-display text-[10px] font-bold uppercase tracking-[0.16em] text-ink-subtle"
                   >
-                    Notas y acuerdos (usa “- ” para crear tareas)
+                    {tm.notesLabel}
                   </label>
                   {notes.trim().length > 0 && (
                     <button
@@ -415,7 +418,7 @@ export default function ItemModal({
                       className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5A93C]/50 bg-[#FFF6E1] px-2.5 py-1 font-display text-[10px] font-bold uppercase tracking-wider text-[#8C5E0B] hover:bg-[#E5A93C] hover:text-[#0B1E42] transition"
                     >
                       <ListChecks className="h-3.5 w-3.5" />
-                      Notas → Tareas
+                      {t.common.notesToTasks}
                     </button>
                   )}
                 </div>
@@ -425,7 +428,7 @@ export default function ItemModal({
                   rows={4}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder={'- Enviar minuta al equipo\n- Confirmar entrega el jueves\n- Revisar pendientes en Focus'}
+                  placeholder={tm.notesPlaceholder}
                   className="w-full rounded-xl border border-black/12 bg-[#FAF9F4] px-3.5 py-2.5 text-xs leading-relaxed text-[#1C1B18] placeholder:text-ink-subtle focus:border-[#1554D6] focus:bg-white focus:outline-none"
                 />
 
@@ -437,7 +440,6 @@ export default function ItemModal({
                 )}
               </div>
 
-              {/* Footer Actions */}
               <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-black/[0.08]">
                 {isEditing && onDelete ? (
                   <button
@@ -449,12 +451,10 @@ export default function ItemModal({
                     className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50 transition"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    Eliminar
+                    {t.common.delete}
                   </button>
                 ) : (
-                  <span className="text-[11px] text-ink-subtle">
-                    Sincronizado en Calendar, Week, Pinboard y Focus
-                  </span>
+                  <span className="text-[11px] text-ink-subtle">{tm.syncFooter}</span>
                 )}
 
                 <div className="flex items-center gap-2 ml-auto">
@@ -463,14 +463,14 @@ export default function ItemModal({
                     onClick={onClose}
                     className="rounded-xl border border-black/12 px-4 py-2 text-xs font-medium text-ink-muted hover:text-[#0B1E42] transition"
                   >
-                    Cancelar
+                    {t.common.cancel}
                   </button>
                   <button
                     id="item-modal-save-btn"
                     type="submit"
                     className="rounded-xl bg-[#1554D6] px-5 py-2 font-display text-xs font-bold uppercase tracking-wider text-white shadow-sm hover:bg-[#1044B2] transition"
                   >
-                    {isEditing ? 'Guardar cambios' : 'Crear registro'}
+                    {isEditing ? t.common.saveChanges : t.common.createRecord}
                   </button>
                 </div>
               </div>

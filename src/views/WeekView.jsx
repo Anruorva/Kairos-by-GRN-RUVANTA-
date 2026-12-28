@@ -12,13 +12,14 @@ import {
 import AnimatedCheck from '../components/AnimatedCheck';
 import MeetingBadge from '../components/MeetingBadge';
 import {
-  PROJECTS,
-  getProjectMeta,
+  DEFAULT_CATEGORIES,
+  getCategoryMeta,
   toDateKey,
 } from '../lib/planner';
-import { getWeekDays, formatWeekRangeES } from '../utils/dates';
+import { getWeekDays, formatWeekRange } from '../utils/dates';
+import { getCopy } from '../lib/i18n';
 
-function WeeklyProgressRing({ completed, total, pinnedCount }) {
+function WeeklyProgressRing({ completed, total, pinnedCount, tw }) {
   const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
   const size = 80;
   const strokeWidth = 7;
@@ -64,14 +65,14 @@ function WeeklyProgressRing({ completed, total, pinnedCount }) {
 
       <div>
         <p className="font-display text-[10px] font-bold uppercase tracking-[0.16em] text-ink-subtle">
-          Pulso semanal
+          {tw.weeklyPulse}
         </p>
         <p className="mt-0.5 font-serif text-xl font-bold text-[#0B1E42] tabular-nums">
           {completed} <span className="font-normal text-ink-subtle">/ {total}</span>
         </p>
         <p className="mt-0.5 text-xs text-ink-muted">
           <span className="text-[#E5A93C] font-bold">✦</span> {pinnedCount}{' '}
-          {pinnedCount === 1 ? 'fijada esta semana' : 'fijadas esta semana'}
+          {pinnedCount === 1 ? tw.pinnedThisWeekOne : tw.pinnedThisWeek}
         </p>
       </div>
     </div>
@@ -79,6 +80,9 @@ function WeeklyProgressRing({ completed, total, pinnedCount }) {
 }
 
 export default function WeekView({
+  locale = 'es',
+  weekStartsOn = 'mon',
+  categories = DEFAULT_CATEGORIES,
   items,
   visibleProjects,
   onToggleProjectLayer,
@@ -92,25 +96,23 @@ export default function WeekView({
   onOpenFocusView,
   motionProfile,
 }) {
+  const t = getCopy(locale);
+  const tw = t.week;
   const todayKey = useMemo(() => toDateKey(new Date()), []);
   const [weekOffset, setWeekOffset] = useState(0);
   const [draftsByDay, setDraftsByDay] = useState({});
-  const [projectByDay, setProjectByDay] = useState({});
+  const [categoryByDay, setCategoryByDay] = useState({});
 
-  // Cross-day drag & drop state
   const [draggedItemId, setDraggedItemId] = useState(null);
   const [dropTargetDate, setDropTargetDate] = useState(null);
-
-  // Direct touch reschedule popover per card
   const [rescheduleCardId, setRescheduleCardId] = useState(null);
 
   const weekDays = useMemo(() => {
     const ref = new Date();
     ref.setDate(ref.getDate() + weekOffset * 7);
-    return getWeekDays(ref);
-  }, [weekOffset]);
+    return getWeekDays(ref, locale, weekStartsOn);
+  }, [weekOffset, locale, weekStartsOn]);
 
-  // Keyboard arrow week navigation
   useEffect(() => {
     const onKey = (e) => {
       const tag = document.activeElement?.tagName;
@@ -128,11 +130,7 @@ export default function WeekView({
     [items, visibleProjects]
   );
 
-  const weekDateSet = useMemo(
-    () => new Set(weekDays.map((d) => d.dateKey)),
-    [weekDays]
-  );
-
+  const weekDateSet = useMemo(() => new Set(weekDays.map((d) => d.dateKey)), [weekDays]);
   const weekItems = useMemo(
     () => visibleItems.filter((i) => weekDateSet.has(i.date)),
     [visibleItems, weekDateSet]
@@ -156,7 +154,7 @@ export default function WeekView({
     onCreateQuickItem({
       title: cleaned,
       date: dateKey,
-      project: projectByDay[dateKey] || 'Trabajo',
+      project: categoryByDay[dateKey] || categories[0]?.id || 'Personal',
     });
     setDraftsByDay((prev) => ({ ...prev, [dateKey]: '' }));
   };
@@ -174,17 +172,13 @@ export default function WeekView({
   const handleDragOverDay = (e, dateKey) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-    if (dropTargetDate !== dateKey) {
-      setDropTargetDate(dateKey);
-    }
+    if (dropTargetDate !== dateKey) setDropTargetDate(dateKey);
   };
 
   const handleDropOnDay = (e, dateKey) => {
     e.preventDefault();
     const id = draggedItemId || e.dataTransfer.getData('text/plain');
-    if (id) {
-      onMoveItemToDate(id, dateKey);
-    }
+    if (id) onMoveItemToDate(id, dateKey);
     setDraggedItemId(null);
     setDropTargetDate(null);
   };
@@ -196,66 +190,58 @@ export default function WeekView({
 
   return (
     <section className="space-y-6">
-      {/* Header + Progress Ring */}
       <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <p className="font-display text-[11px] font-bold uppercase tracking-[0.18em] text-[#1554D6]">
-            ✦ Cuaderno Semanal Interactivo
+            ✦ {tw.eyebrow}
           </p>
           <h1 className="mt-1 font-serif text-3xl sm:text-4xl font-bold text-[#0B1E42]">
-            {formatWeekRangeES(weekDays)}
+            {formatWeekRange(weekDays, locale)}
           </h1>
 
           <div className="mt-3.5 flex flex-wrap items-center gap-2">
             <div className="inline-flex items-center rounded-xl border border-black/10 bg-white p-1 shadow-sm">
               <button
-                id="week-prev-btn"
                 type="button"
                 onClick={() => setWeekOffset((w) => w - 1)}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[#0B1E42] hover:bg-[#F6F4EC] transition"
-                aria-label="Semana anterior"
+                aria-label="Previous week"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
               <button
-                id="week-current-btn"
                 type="button"
                 onClick={() => setWeekOffset(0)}
                 className="px-2.5 py-1 font-display text-[11px] font-bold uppercase tracking-wider text-[#0B1E42] hover:text-[#1554D6] transition"
               >
-                Esta semana
+                {tw.thisWeek}
               </button>
               <button
-                id="week-next-btn"
                 type="button"
                 onClick={() => setWeekOffset((w) => w + 1)}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[#0B1E42] hover:bg-[#F6F4EC] transition"
-                aria-label="Semana siguiente"
+                aria-label="Next week"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
             </div>
 
-            {/* Project Layers (non-destructive opacity toggle) */}
             <div className="flex flex-wrap items-center gap-1.5">
-              {PROJECTS.map((proj) => {
-                const active = visibleProjects[proj.id] !== false;
+              {categories.map((cat) => {
+                const active = visibleProjects[cat.id] !== false;
                 return (
                   <button
-                    key={proj.id}
+                    key={cat.id}
                     type="button"
-                    onClick={() => onToggleProjectLayer(proj.id)}
+                    onClick={() => onToggleProjectLayer(cat.id)}
                     className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-all duration-200 ${
                       active
                         ? 'border-black/10 bg-white text-[#0B1E42] shadow-sm opacity-100'
                         : 'border-dashed border-black/15 bg-[#FAF9F4] text-ink-subtle opacity-45'
                     }`}
                   >
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: proj.dot }}
-                    />
-                    {proj.label}
+                    <span className="h-2 w-2 rounded-full" style={{ backgroundColor: cat.dot }} />
+                    {locale === 'en' ? cat.labelEn : cat.labelEs}
                   </button>
                 );
               })}
@@ -267,10 +253,10 @@ export default function WeekView({
           completed={weekProgress.completed}
           total={weekProgress.total}
           pinnedCount={weekProgress.pinnedCount}
+          tw={tw}
         />
       </div>
 
-      {/* Notebook Spread Grid (Monday to Sunday) */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
         {weekDays.map((day) => {
           const isToday = day.dateKey === todayKey;
@@ -303,7 +289,6 @@ export default function WeekView({
                     : 'border-black/[0.09] hover:border-black/15'
               }`}
             >
-              {/* Top Accent Rule */}
               <div
                 className="h-1 w-full transition-colors"
                 style={{
@@ -315,7 +300,6 @@ export default function WeekView({
                 }}
               />
 
-              {/* Day Sheet Header */}
               <div className="flex items-end justify-between px-5 pt-4 pb-3 border-b border-black/[0.07]">
                 <div className="flex items-baseline gap-3">
                   <span
@@ -338,7 +322,7 @@ export default function WeekView({
                 <div className="flex flex-col items-end gap-1">
                   {isToday && (
                     <span className="rounded-full bg-[#0B1E42] px-2.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider text-[#E5A93C]">
-                      ✦ Hoy
+                      ✦ {t.common.today}
                     </span>
                   )}
                   <span className="text-[11px] font-medium tabular-nums text-ink-subtle">
@@ -347,7 +331,6 @@ export default function WeekView({
                 </div>
               </div>
 
-              {/* Ruled Notebook Body with Layout Animations & Ghost Drop Target */}
               <div className="notebook-ruled flex-1 px-3.5 py-3 space-y-2 min-h-[220px]">
                 <AnimatePresence initial={false}>
                   {isDropTarget && (
@@ -359,19 +342,19 @@ export default function WeekView({
                       transition={motionProfile.editorial}
                       className="rounded-xl border-2 border-dashed border-[#1554D6]/60 bg-[#EEF4FF]/70 px-3 py-2.5 text-center font-display text-[11px] font-bold text-[#1554D6]"
                     >
-                      ✦ Soltar en {day.weekdayFull}
+                      ✦ {tw.dropIn} {day.weekdayFull}
                     </motion.div>
                   )}
                 </AnimatePresence>
 
                 {dayItems.length === 0 && !isDropTarget ? (
                   <p className="py-7 text-center text-xs italic text-ink-subtle">
-                    Arrastra una tarjeta aquí o anota debajo
+                    {tw.emptyDay}
                   </p>
                 ) : (
                   <AnimatePresence initial={false}>
                     {dayItems.map((item) => {
-                      const proj = getProjectMeta(item.project);
+                      const cat = getCategoryMeta(item.project, categories, locale);
                       const isDragging = draggedItemId === item.id;
                       const isFocused = item.id === activeItemId;
                       const showMoveMenu = rescheduleCardId === item.id;
@@ -403,7 +386,6 @@ export default function WeekView({
                           <div className="flex items-start gap-2">
                             <span
                               className="mt-1 hidden sm:inline-flex text-ink-subtle/50 group-hover:text-ink-subtle cursor-grab active:cursor-grabbing"
-                              title="Arrastrar a otro día"
                               onClick={(e) => e.stopPropagation()}
                             >
                               <GripVertical className="h-3.5 w-3.5" />
@@ -414,7 +396,7 @@ export default function WeekView({
                               checked={item.completed}
                               priority={item.priority || item.pinnedForDay}
                               reducedMotion={motionProfile.isReduced}
-                              ariaLabel={`Completar ${item.title}`}
+                              ariaLabel={item.title}
                               onToggle={() => onToggleComplete(item.id)}
                             />
 
@@ -435,9 +417,9 @@ export default function WeekView({
                               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                                 <span
                                   className="rounded-full px-2 py-0.5 text-[10px] font-medium"
-                                  style={{ backgroundColor: proj.bg, color: proj.text }}
+                                  style={{ backgroundColor: cat.bg, color: cat.text }}
                                 >
-                                  {proj.label}
+                                  {cat.label}
                                 </span>
                                 {item.time && (
                                   <span className="text-[10px] font-medium tabular-nums text-ink-subtle">
@@ -449,11 +431,11 @@ export default function WeekView({
                                   meetingUrl={item.meetingUrl}
                                   time={item.time}
                                   prepMinutes={item.prepMinutes}
+                                  joinLabel={t.common.join}
                                   compact
                                 />
                               </div>
 
-                              {/* Action Strip */}
                               <div
                                 className="mt-2 flex items-center justify-end gap-1 opacity-85 sm:opacity-0 sm:group-hover:opacity-100 transition"
                                 onClick={(e) => e.stopPropagation()}
@@ -467,7 +449,6 @@ export default function WeekView({
                                       ? 'text-[#E5A93C]'
                                       : 'text-ink-subtle hover:text-[#E5A93C]'
                                   }`}
-                                  title="Fijar al frente hoy"
                                 >
                                   <Pin className="h-3.5 w-3.5" />
                                 </motion.button>
@@ -480,7 +461,7 @@ export default function WeekView({
                                     )
                                   }
                                   className="rounded p-1 text-ink-subtle hover:text-[#0B1E42]"
-                                  title="Reprogramar a otro día (táctil)"
+                                  title={tw.rescheduleTitle}
                                 >
                                   <ArrowRightLeft className="h-3.5 w-3.5" />
                                 </button>
@@ -492,13 +473,11 @@ export default function WeekView({
                                     onOpenFocusView();
                                   }}
                                   className="rounded p-1 text-ink-subtle hover:text-[#1554D6]"
-                                  title="Enfocar en Focus"
                                 >
                                   <Target className="h-3.5 w-3.5" />
                                 </button>
                               </div>
 
-                              {/* Touch-friendly direct day picker */}
                               <AnimatePresence>
                                 {showMoveMenu && (
                                   <motion.div
@@ -542,7 +521,6 @@ export default function WeekView({
                 )}
               </div>
 
-              {/* Inline Day Composer */}
               <form
                 onSubmit={(e) => handleQuickAdd(e, day.dateKey)}
                 className="border-t border-black/[0.07] bg-[#FAF9F4]/85 px-3 py-2.5"
@@ -557,30 +535,30 @@ export default function WeekView({
                         [day.dateKey]: e.target.value,
                       }))
                     }
-                    placeholder={`Anotar en ${day.weekdayShort}...`}
+                    placeholder={`${tw.addPlaceholder} ${day.weekdayShort}...`}
                     className="min-w-0 flex-1 rounded-lg border border-black/10 bg-white px-2.5 py-1.5 text-xs text-[#1C1B18] placeholder:text-ink-subtle focus:border-[#1554D6] focus:outline-none"
                   />
                   <select
-                    value={projectByDay[day.dateKey] || 'Trabajo'}
+                    value={categoryByDay[day.dateKey] || categories[0]?.id || 'Personal'}
                     onChange={(e) =>
-                      setProjectByDay((prev) => ({
+                      setCategoryByDay((prev) => ({
                         ...prev,
                         [day.dateKey]: e.target.value,
                       }))
                     }
-                    aria-label="Proyecto"
+                    aria-label="Category"
                     className="rounded-lg border border-black/10 bg-white px-1.5 py-1.5 text-[11px] text-ink-muted focus:border-[#1554D6] focus:outline-none"
                   >
-                    {PROJECTS.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.label}
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {locale === 'en' ? c.labelEn : c.labelEs}
                       </option>
                     ))}
                   </select>
                   <button
                     type="submit"
                     className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#0B1E42] text-white hover:bg-[#1554D6] transition"
-                    aria-label={`Añadir tarea al ${day.weekdayFull}`}
+                    aria-label={t.common.newRecord}
                   >
                     <Plus className="h-3.5 w-3.5" />
                   </button>

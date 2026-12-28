@@ -15,26 +15,28 @@ import {
   X,
   ListChecks,
   Video,
+  Image as ImageIcon,
+  Check,
+  Rows3,
+  LayoutGrid,
 } from 'lucide-react';
 import AnimatedCheck from '../components/AnimatedCheck';
 import MeetingBadge from '../components/MeetingBadge';
 import {
-  PROJECTS,
+  DAILY_MOODS,
+  getCategoryMeta,
   getPaperColorMeta,
-  getProjectMeta,
   toDateKey,
 } from '../lib/planner';
 import {
-  MONTHS_ES,
-  WEEKDAYS_SHORT_MON,
   buildMonthGrid,
-  formatLongDateES,
+  formatLongDate,
+  getMonthNames,
+  getWeekdayHeaders,
   parseDateKey,
 } from '../utils/dates';
+import { getCopy, getMonthPlate, getTimeGreeting } from '../lib/i18n';
 
-/**
- * Animated SVG Progress Ring for the "Hoy" panel.
- */
 function TodayProgressRing({ completed, total }) {
   const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
   const size = 68;
@@ -79,7 +81,19 @@ function TodayProgressRing({ completed, total }) {
 }
 
 export default function CalendarView({
+  locale = 'es',
+  userName = '',
+  weekStartsOn = 'mon',
+  calendarDensity = 'editorial',
+  onChangeDensity,
+  bannerMode = 'artwork',
+  customBanners = {},
+  categories,
   items,
+  habits = [],
+  moodByDate = {},
+  onSetMoodForDate,
+  onToggleHabitDate,
   visibleProjects,
   onToggleProjectLayer,
   intention,
@@ -94,28 +108,47 @@ export default function CalendarView({
   onSelectFocusItem,
   onOpenFocusView,
   onOpenWrapUp,
+  onOpenSettings,
+  onVisibleMonthChange,
   focusTimer,
   motionProfile,
 }) {
+  const t = getCopy(locale);
+  const tc = t.calendar;
   const todayKey = useMemo(() => toDateKey(new Date()), []);
+  const monthNames = useMemo(() => getMonthNames(locale), [locale]);
+  const weekdayHeaders = useMemo(
+    () => getWeekdayHeaders(locale, weekStartsOn),
+    [locale, weekStartsOn]
+  );
+
   const [cursor, setCursor] = useState(() => {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth(), dir: 1 };
   });
   const [zoomedDateKey, setZoomedDateKey] = useState(null);
-  const [todayFilter, setTodayFilter] = useState('all'); // 'all' | 'pinned' | 'meetings' | 'pending'
+  const [todayFilter, setTodayFilter] = useState('all');
 
-  // TearSheet drag state (interactive top-edge peel)
+  // Notify App of active month index (for custom banner upload in Settings)
+  useEffect(() => {
+    onVisibleMonthChange?.(cursor.month);
+  }, [cursor.month, onVisibleMonthChange]);
+
+  // TearSheet drag state
   const tearStartRef = useRef(null);
   const [tearOffset, setTearOffset] = useState({ x: 0, y: 0, active: false });
 
-  // Inline quick-add inside DayZoom or Hoy
+  // Quick add in Hoy
   const [quickTitle, setQuickTitle] = useState('');
-  const [quickProject, setQuickProject] = useState('Trabajo');
+  const [quickCategory, setQuickCategory] = useState(categories[0]?.id || 'Personal');
 
-  // Inline banner intention editing
+  // Inline intention editor
   const [editingIntention, setEditingIntention] = useState(false);
   const [intentionDraft, setIntentionDraft] = useState(intention);
+
+  const monthPlate = useMemo(() => getMonthPlate(cursor.month), [cursor.month]);
+  const bannerImageSrc =
+    customBanners[String(cursor.month)] || monthPlate.art;
 
   const visibleItems = useMemo(
     () => items.filter((item) => visibleProjects[item.project] !== false),
@@ -123,8 +156,8 @@ export default function CalendarView({
   );
 
   const monthCells = useMemo(
-    () => buildMonthGrid(cursor.year, cursor.month),
-    [cursor.year, cursor.month]
+    () => buildMonthGrid(cursor.year, cursor.month, weekStartsOn),
+    [cursor.year, cursor.month, weekStartsOn]
   );
 
   const itemsByDate = useMemo(() => {
@@ -153,6 +186,11 @@ export default function CalendarView({
     const pct = inMonth.length > 0 ? Math.round((completed / inMonth.length) * 100) : 0;
     return { total: inMonth.length, completed, meetings, pct };
   }, [visibleItems, monthKey]);
+
+  const todayHabitsDone = useMemo(
+    () => habits.filter((h) => (h.completedDates || []).includes(todayKey)).length,
+    [habits, todayKey]
+  );
 
   const todayAllItems = useMemo(() => itemsByDate[todayKey] || [], [itemsByDate, todayKey]);
   const todayCompletedCount = useMemo(
@@ -200,7 +238,7 @@ export default function CalendarView({
     setCursor({ year: now.getFullYear(), month: now.getMonth(), dir: 1 });
   };
 
-  // Keyboard arrow month tear navigation when no modal/input is focused
+  // Keyboard arrow month navigation
   useEffect(() => {
     const onKey = (e) => {
       if (zoomedDateKey) {
@@ -217,7 +255,7 @@ export default function CalendarView({
     return () => window.removeEventListener('keydown', onKey);
   }, [zoomedDateKey]);
 
-  // TearSheet interactive pointer peel handlers
+  // TearSheet drag peel
   const handleTearPointerDown = (e) => {
     if (e.button !== undefined && e.button !== 0) return;
     tearStartRef.current = { x: e.clientX, y: e.clientY };
@@ -271,7 +309,7 @@ export default function CalendarView({
     onCreateQuickItem({
       title: cleaned,
       date: dateKey,
-      project: quickProject,
+      project: quickCategory,
     });
     setQuickTitle('');
   };
@@ -289,35 +327,81 @@ export default function CalendarView({
           transition: 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
         };
 
+  const greeting = getTimeGreeting(locale);
+  const currentMood = moodByDate[todayKey] || '';
+
   return (
-    <section className="space-y-6">
-      {/* Editorial Top Banner */}
+    <section className="space-y-5">
+      {/* Collector's GRN RUVANTA® Monthly Editorial Artwork Plate */}
       <div
-        className="relative overflow-hidden rounded-[22px] px-6 py-6 sm:px-8 sm:py-7 text-[#F6F4EC] shadow-editorial"
+        className="relative overflow-hidden rounded-[24px] min-h-[212px] sm:min-h-[238px] text-[#F6F4EC] shadow-editorial border border-[#0B1E42]/15"
         style={{
-          background: 'linear-gradient(125deg, #0B1E42 0%, #102B5E 62%, #1554D6 100%)',
+          background:
+            bannerMode === 'minimal'
+              ? 'linear-gradient(125deg, #0B1E42 0%, #102B5E 62%, #1554D6 100%)'
+              : '#0B1E42',
         }}
       >
-        <svg
-          aria-hidden="true"
-          className="pointer-events-none absolute right-0 top-0 h-full w-72 opacity-20"
-          viewBox="0 0 280 200"
-          fill="none"
-        >
-          <circle cx="220" cy="40" r="112" stroke="#E5A93C" strokeWidth="1" />
-          <circle cx="220" cy="40" r="72" stroke="#F6F4EC" strokeWidth="0.75" strokeDasharray="4 6" />
-          <path d="M220 12V68M192 40H248" stroke="#E5A93C" strokeWidth="1" />
-        </svg>
+        {/* Full-bleed Monthly Illustration with Smooth Crossfade */}
+        {bannerMode !== 'minimal' && (
+          <AnimatePresence mode="wait">
+            <motion.img
+              key={bannerImageSrc}
+              src={bannerImageSrc}
+              alt={`${monthNames[cursor.month]} — GRN Ruvanta Editorial`}
+              initial={{ opacity: 0, scale: motionProfile.isReduced ? 1 : 1.03 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: motionProfile.isReduced ? 0.16 : 0.42, ease: [0.22, 1, 0.36, 1] }}
+              className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center"
+            />
+          </AnimatePresence>
+        )}
 
-        <div className="relative z-10 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-          <div className="max-w-2xl">
-            <div className="flex items-center gap-2 text-[11px] font-display font-bold uppercase tracking-[0.2em] text-[#E5A93C]">
+        {/* Editorial Readability Scrim (keeps left typography razor-sharp & right art luminous) */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              bannerMode === 'minimal'
+                ? 'radial-gradient(circle at 88% 22%, rgba(229,169,60,0.22), transparent 52%)'
+                : 'linear-gradient(96deg, rgba(11,30,66,0.93) 0%, rgba(11,30,66,0.78) 46%, rgba(11,30,66,0.28) 76%, rgba(11,30,66,0.12) 100%)',
+          }}
+        />
+
+        {/* Subtle Customize Artwork Button */}
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          title={tc.customBannerTip}
+          className="absolute right-4 top-4 z-20 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-[#0B1E42]/55 backdrop-blur-md px-3 py-1.5 font-display text-[10px] font-bold uppercase tracking-wider text-white/90 hover:border-[#E5A93C] hover:text-[#E5A93C] transition"
+        >
+          <ImageIcon className="h-3 w-3" />
+          <span className="hidden sm:inline">
+            {locale === 'en' ? 'Artwork' : 'Portada'}
+          </span>
+        </button>
+
+        {/* Banner Content */}
+        <div className="relative z-10 flex h-full flex-col justify-between gap-5 px-6 py-6 sm:px-8 sm:py-7 lg:flex-row lg:items-end">
+          <div className="max-w-xl">
+            <div className="flex flex-wrap items-center gap-2 text-[10.5px] font-display font-bold uppercase tracking-[0.2em] text-[#E5A93C]">
               <span>✦</span>
-              <span>Calendario Deshojable · {MONTHS_ES[cursor.month]} {cursor.year}</span>
+              <span>
+                {tc.editionPrefix} NO. {monthPlate.roman} ·{' '}
+                {locale === 'en' ? monthPlate.themeEn : monthPlate.themeEs}
+              </span>
             </div>
 
-            <h1 className="mt-2 font-serif text-3xl sm:text-4xl font-bold tracking-tight text-white">
-              {MONTHS_ES[cursor.month]}{' '}
+            {userName && (
+              <p className="mt-1.5 text-xs font-medium text-white/75">
+                {greeting}, <strong className="text-white">{userName}</strong>
+              </p>
+            )}
+
+            <h1 className="mt-1 font-serif text-4xl sm:text-[44px] font-bold tracking-tight text-white leading-[1.08]">
+              {monthNames[cursor.month]}{' '}
               <span className="font-normal text-[#F6F4EC]/70">{cursor.year}</span>
             </h1>
 
@@ -329,13 +413,13 @@ export default function CalendarView({
                   onChange={(e) => setIntentionDraft(e.target.value)}
                   maxLength={140}
                   autoFocus
-                  className="w-full sm:w-[420px] rounded-lg border border-white/25 bg-white/10 px-3 py-1.5 text-sm text-white placeholder:text-white/50 focus:border-[#E5A93C] focus:outline-none"
+                  className="w-full sm:w-[400px] rounded-lg border border-white/25 bg-[#0B1E42]/70 backdrop-blur-sm px-3 py-1.5 text-sm text-white placeholder:text-white/50 focus:border-[#E5A93C] focus:outline-none"
                 />
                 <button
                   type="submit"
                   className="rounded-lg bg-[#E5A93C] px-3 py-1.5 font-display text-xs font-bold text-[#0B1E42]"
                 >
-                  Guardar
+                  {t.common.save}
                 </button>
                 <button
                   type="button"
@@ -345,7 +429,7 @@ export default function CalendarView({
                   }}
                   className="rounded-lg border border-white/20 px-3 py-1.5 text-xs text-white/80"
                 >
-                  Cancelar
+                  {t.common.cancel}
                 </button>
               </form>
             ) : (
@@ -355,111 +439,155 @@ export default function CalendarView({
                   setIntentionDraft(intention);
                   setEditingIntention(true);
                 }}
-                className="group mt-2.5 inline-flex items-center gap-2 text-left text-sm sm:text-[15px] text-[#F6F4EC]/85 hover:text-white transition"
+                className="group mt-2.5 inline-flex items-center gap-2 text-left text-sm sm:text-[15px] text-[#F6F4EC]/90 hover:text-white transition"
               >
-                <span className="italic">“{intention}”</span>
-                <Pencil className="h-3.5 w-3.5 opacity-55 group-hover:opacity-100 text-[#E5A93C] shrink-0" />
+                <span className="font-serif italic">“{intention}”</span>
+                <Pencil className="h-3.5 w-3.5 opacity-60 group-hover:opacity-100 text-[#E5A93C] shrink-0" />
               </button>
             )}
+
+            <p className="mt-2 text-[11px] text-white/60">
+              — {locale === 'en' ? monthPlate.quoteEn : monthPlate.quoteEs}
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="rounded-xl border border-white/15 bg-white/10 backdrop-blur-sm px-4 py-2.5">
-              <p className="font-display text-[10px] font-bold uppercase tracking-[0.14em] text-white/70">
-                Mes actual
+          {/* 3 Collector Glass KPI Chips */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="rounded-2xl border border-white/20 bg-[#0B1E42]/65 backdrop-blur-md px-4 py-2.5">
+              <p className="font-display text-[9.5px] font-bold uppercase tracking-[0.14em] text-white/75">
+                {tc.monthProgress}
               </p>
-              <div className="mt-0.5 flex items-baseline gap-2">
+              <div className="mt-0.5 flex items-baseline gap-1.5">
                 <span className="font-serif text-2xl font-bold tabular-nums text-white">
                   {monthStats.pct}%
                 </span>
-                <span className="text-xs text-white/75 tabular-nums">
+                <span className="text-[11px] text-white/75 tabular-nums">
                   {monthStats.completed}/{monthStats.total}
                 </span>
               </div>
             </div>
 
-            <div className="rounded-xl border border-[#E5A93C]/35 bg-[#E5A93C]/15 px-4 py-2.5">
-              <p className="font-display text-[10px] font-bold uppercase tracking-[0.14em] text-[#E5A93C]">
-                ✦ Reuniones
+            <div className="rounded-2xl border border-[#E5A93C]/40 bg-[#0B1E42]/65 backdrop-blur-md px-4 py-2.5">
+              <p className="font-display text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#E5A93C]">
+                ✦ {t.common.meetings}
               </p>
               <p className="mt-0.5 font-serif text-2xl font-bold tabular-nums text-white">
                 {monthStats.meetings}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-white/20 bg-[#0B1E42]/65 backdrop-blur-md px-4 py-2.5">
+              <p className="font-display text-[9.5px] font-bold uppercase tracking-[0.14em] text-white/75">
+                {tc.habitsToday}
+              </p>
+              <p className="mt-0.5 font-serif text-2xl font-bold tabular-nums text-white">
+                {todayHabitsDone}
+                <span className="text-sm font-normal text-white/65">/{habits.length}</span>
               </p>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Calendar Layers Bar (Non-destructive smooth visibility toggles) */}
+      {/* Category Layers + Density Switcher + New Button */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="mr-1 font-display text-[10px] font-bold uppercase tracking-[0.16em] text-ink-subtle">
-            Capas:
+            {t.common.layers}:
           </span>
-          {PROJECTS.map((proj) => {
-            const active = visibleProjects[proj.id] !== false;
+          {categories.map((cat) => {
+            const active = visibleProjects[cat.id] !== false;
             return (
               <button
-                key={proj.id}
+                key={cat.id}
                 type="button"
-                onClick={() => onToggleProjectLayer(proj.id)}
+                onClick={() => onToggleProjectLayer(cat.id)}
                 className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-all duration-200 ${
                   active
                     ? 'border-black/10 bg-white text-[#0B1E42] shadow-sm opacity-100'
-                    : 'border-dashed border-black/15 bg-[#FAF9F4] text-ink-subtle opacity-50'
+                    : 'border-dashed border-black/15 bg-[#FAF9F4] text-ink-subtle opacity-45'
                 }`}
               >
                 <span
                   className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: proj.dot }}
+                  style={{ backgroundColor: cat.dot }}
                 />
-                {proj.label}
+                {locale === 'en' ? cat.labelEn : cat.labelEs}
               </button>
             );
           })}
         </div>
 
-        <button
-          type="button"
-          onClick={() => onOpenNewItemModal(todayKey)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#1554D6] px-3.5 py-2 font-display text-[11px] font-bold uppercase tracking-wider text-white shadow-sm hover:bg-[#1044B2] transition"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Nuevo registro
-        </button>
+        <div className="flex items-center gap-2">
+          <div className="inline-flex rounded-xl border border-black/10 bg-white p-0.5 shadow-sm">
+            <button
+              type="button"
+              onClick={() => onChangeDensity('editorial')}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition ${
+                calendarDensity === 'editorial'
+                  ? 'bg-[#0B1E42] text-white'
+                  : 'text-ink-muted hover:text-[#0B1E42]'
+              }`}
+              title={tc.densityEditorial}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{tc.densityEditorial}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeDensity('compact')}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition ${
+                calendarDensity === 'compact'
+                  ? 'bg-[#0B1E42] text-white'
+                  : 'text-ink-muted hover:text-[#0B1E42]'
+              }`}
+              title={tc.densityCompact}
+            >
+              <Rows3 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{tc.densityCompact}</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onOpenNewItemModal(todayKey)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1554D6] px-3.5 py-2 font-display text-[11px] font-bold uppercase tracking-wider text-white shadow-sm hover:bg-[#1044B2] transition"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {t.common.newRecordFull}
+          </button>
+        </div>
       </div>
 
-      {/* Split Layout: TearSheet Calendar (8 cols) + "Hoy" Side Panel (4 cols) */}
+      {/* Split Layout: TearSheet Calendar (8 cols) + Rich "Hoy" Panel (4 cols) */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 items-start">
-        {/* TearSheet Monthly Calendar */}
         <div className="xl:col-span-8 relative">
-          {/* Paper Stack Back Layer (gives physical calendar pad depth) */}
+          {/* Physical Calendar Pad Back Stack */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-3 -bottom-2 top-3 rounded-[20px] border border-black/[0.08] bg-[#FAF9F4]"
           />
 
           <div style={tearCurlStyle} className="relative z-10">
-            {/* Top Tear Perforation Strip (Drag down or sideways to tear month!) */}
+            {/* Tear Perforation Strip */}
             <div
               id="calendar-tear-strip"
               onPointerDown={handleTearPointerDown}
               className="group relative flex items-center justify-between rounded-t-[20px] border border-b-0 border-black/10 bg-[#0B1E42] px-4 py-2.5 text-[#F6F4EC] cursor-grab active:cursor-grabbing select-none touch-none"
-              title="Arrastra hacia abajo o a los lados para deshojar el mes"
             >
               <div className="flex items-center gap-2 text-[11px] font-display font-bold uppercase tracking-[0.14em] text-[#E5A93C]">
                 <GripHorizontal className="h-4 w-4 opacity-75 group-hover:opacity-100" />
-                <span>Deshojar mes</span>
+                <span>{tc.tearStrip}</span>
               </div>
 
               <span className="hidden sm:inline text-[11px] text-white/65">
                 {tearOffset.active
                   ? tearOffset.y > 58 || tearOffset.x < -72
-                    ? '✦ Suelta para pasar al siguiente mes'
+                    ? tc.tearReleaseNext
                     : tearOffset.x > 72
-                      ? '✦ Suelta para volver al mes anterior'
-                      : 'Arrastra un poco más...'
-                  : 'Arrastra la franja o usa ← →'}
+                      ? tc.tearReleasePrev
+                      : tc.tearMore
+                  : tc.tearHint}
               </span>
 
               <div
@@ -471,7 +599,7 @@ export default function CalendarView({
                   type="button"
                   onClick={goPrevMonth}
                   className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-[#1554D6] transition"
-                  aria-label="Mes anterior"
+                  aria-label="Previous month"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
@@ -481,24 +609,23 @@ export default function CalendarView({
                   onClick={goToday}
                   className="rounded-lg bg-white/10 px-2.5 py-1 font-display text-[10px] font-bold uppercase tracking-wider text-white hover:bg-[#E5A93C] hover:text-[#0B1E42] transition"
                 >
-                  Hoy
+                  {t.common.today}
                 </button>
                 <button
                   id="calendar-next-month"
                   type="button"
                   onClick={goNextMonth}
                   className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-[#1554D6] transition"
-                  aria-label="Siguiente mes"
+                  aria-label="Next month"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
               </div>
             </div>
 
-            {/* Perforation Divider */}
             <div className="h-2.5 border-x border-black/10 bg-white kairos-perforation" />
 
-            {/* Animated TearSheet Month Page */}
+            {/* Animated TearSheet Month Grid */}
             <div className="relative overflow-hidden rounded-b-[20px] border border-t-0 border-black/10 bg-white shadow-editorial">
               <AnimatePresence mode="popLayout" custom={cursor.dir} initial={false}>
                 <motion.div
@@ -510,9 +637,8 @@ export default function CalendarView({
                   exit="exit"
                   className="p-3.5 sm:p-5 bg-white"
                 >
-                  {/* Weekday Headers */}
                   <div className="grid grid-cols-7 gap-1.5 mb-2">
-                    {WEEKDAYS_SHORT_MON.map((day) => (
+                    {weekdayHeaders.map((day) => (
                       <div
                         key={day}
                         className="py-1 text-center font-display text-[10px] font-bold uppercase tracking-[0.14em] text-ink-subtle"
@@ -522,12 +648,18 @@ export default function CalendarView({
                     ))}
                   </div>
 
-                  {/* 42-day grid */}
                   <div className="grid grid-cols-7 gap-1.5">
                     {monthCells.map((cell) => {
                       const dayItems = itemsByDate[cell.dateKey] || [];
+                      const doneCount = dayItems.filter((i) => i.completed).length;
+                      const dayPct =
+                        dayItems.length > 0
+                          ? Math.round((doneCount / dayItems.length) * 100)
+                          : 0;
                       const pinnedItem = dayItems.find((i) => i.pinnedForDay);
                       const hasMeeting = dayItems.some((i) => i.meetingPlatform !== 'none');
+                      const moodId = moodByDate[cell.dateKey];
+                      const moodObj = moodId ? DAILY_MOODS.find((m) => m.id === moodId) : null;
                       const isToday = cell.dateKey === todayKey;
 
                       return (
@@ -538,12 +670,18 @@ export default function CalendarView({
                           }
                           type="button"
                           onClick={() => setZoomedDateKey(cell.dateKey)}
-                          className={`group relative flex min-h-[72px] sm:min-h-[104px] flex-col justify-between rounded-xl border p-1.5 sm:p-2 text-left transition-colors ${
+                          className={`group relative flex flex-col justify-between rounded-xl border p-1.5 sm:p-2 text-left transition-colors overflow-hidden ${
+                            calendarDensity === 'compact'
+                              ? 'min-h-[62px] sm:min-h-[80px]'
+                              : 'min-h-[76px] sm:min-h-[112px]'
+                          } ${
                             isToday
-                              ? 'border-[#1554D6]/55 bg-[#EEF4FF]/45 ring-1 ring-[#1554D6]/20'
+                              ? 'border-[#1554D6]/60 bg-[#EEF4FF]/45 ring-1 ring-[#1554D6]/20'
                               : cell.inCurrentMonth
-                                ? 'border-black/[0.07] bg-white hover:border-[#1554D6]/45 hover:bg-[#FAF9F4]'
-                                : 'border-transparent bg-[#F6F4EC]/55 text-ink-subtle'
+                                ? cell.isWeekend
+                                  ? 'border-black/[0.06] bg-[#FAF7EE]/70 hover:border-[#1554D6]/40'
+                                  : 'border-black/[0.07] bg-white hover:border-[#1554D6]/45 hover:bg-[#FAF9F4]'
+                                : 'border-transparent bg-[#F6F4EC]/50 text-ink-subtle opacity-70'
                           }`}
                         >
                           <div className="flex items-center justify-between w-full gap-1">
@@ -560,13 +698,19 @@ export default function CalendarView({
                             </span>
 
                             <div className="flex items-center gap-1">
-                              {hasMeeting && (
-                                <Video className="h-3 w-3 text-[#1554D6]" />
+                              {moodObj && (
+                                <span
+                                  className="hidden sm:inline text-[10px] leading-none"
+                                  title={locale === 'en' ? moodObj.labelEn : moodObj.labelEs}
+                                >
+                                  {moodObj.emoji}
+                                </span>
                               )}
+                              {hasMeeting && <Video className="h-3 w-3 text-[#1554D6]" />}
                               {pinnedItem && (
                                 <span
                                   className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#E5A93C] text-[9px] text-[#0B1E42] shadow-sm"
-                                  title={`Fijada: ${pinnedItem.title}`}
+                                  title={pinnedItem.title}
                                 >
                                   ✦
                                 </span>
@@ -577,7 +721,7 @@ export default function CalendarView({
                           {/* Mobile dots */}
                           <div className="mt-1 flex sm:hidden flex-wrap gap-1">
                             {dayItems.slice(0, 4).map((it) => {
-                              const proj = getProjectMeta(it.project);
+                              const cat = getCategoryMeta(it.project, categories, locale);
                               return (
                                 <span
                                   key={it.id}
@@ -587,45 +731,61 @@ export default function CalendarView({
                                       ? 'rgba(28,27,24,0.2)'
                                       : it.pinnedForDay
                                         ? '#E5A93C'
-                                        : proj.dot,
+                                        : cat.dot,
                                   }}
                                 />
                               );
                             })}
                           </div>
 
-                          {/* Desktop pinned-first preview */}
-                          <div className="hidden sm:flex flex-col gap-1 w-full mt-1.5">
-                            {dayItems.slice(0, 2).map((it) => {
-                              const proj = getProjectMeta(it.project);
-                              return (
-                                <div
-                                  key={it.id}
-                                  className={`truncate rounded-md px-1.5 py-0.5 text-[10.5px] font-medium leading-tight ${
-                                    it.completed
-                                      ? 'bg-black/[0.04] text-ink-subtle line-through'
-                                      : it.pinnedForDay
-                                        ? 'bg-[#FFF5DC] text-[#7A510B] ring-1 ring-[#E5A93C]/50'
-                                        : ''
-                                  }`}
-                                  style={
-                                    !it.completed && !it.pinnedForDay
-                                      ? { backgroundColor: proj.bg, color: proj.text }
-                                      : undefined
-                                  }
-                                >
-                                  {it.pinnedForDay ? '✦ ' : ''}
-                                  {it.time ? `${it.time} ` : ''}
-                                  {it.title}
-                                </div>
-                              );
-                            })}
-                            {dayItems.length > 2 && (
+                          {/* Desktop chips */}
+                          <div className="hidden sm:flex flex-col gap-1 w-full mt-1.5 pb-1">
+                            {dayItems
+                              .slice(0, calendarDensity === 'compact' ? 1 : 2)
+                              .map((it) => {
+                                const cat = getCategoryMeta(it.project, categories, locale);
+                                return (
+                                  <div
+                                    key={it.id}
+                                    className={`truncate rounded-md px-1.5 py-0.5 text-[10.5px] font-medium leading-tight ${
+                                      it.completed
+                                        ? 'bg-black/[0.04] text-ink-subtle line-through'
+                                        : it.pinnedForDay
+                                          ? 'bg-[#FFF5DC] text-[#7A510B] ring-1 ring-[#E5A93C]/50'
+                                          : ''
+                                    }`}
+                                    style={
+                                      !it.completed && !it.pinnedForDay
+                                        ? { backgroundColor: cat.bg, color: cat.text }
+                                        : undefined
+                                    }
+                                  >
+                                    {it.pinnedForDay ? '✦ ' : ''}
+                                    {it.time ? `${it.time} ` : ''}
+                                    {it.title}
+                                  </div>
+                                );
+                              })}
+                            {dayItems.length > (calendarDensity === 'compact' ? 1 : 2) && (
                               <span className="px-1 text-[10px] font-medium text-ink-subtle">
-                                +{dayItems.length - 2} más
+                                +{dayItems.length - (calendarDensity === 'compact' ? 1 : 2)}{' '}
+                                {tc.more}
                               </span>
                             )}
                           </div>
+
+                          {/* Subtle Completion Micro-Progress Bar */}
+                          {dayItems.length > 0 && (
+                            <div className="absolute inset-x-0 bottom-0 h-[3px] bg-black/[0.05]">
+                              <div
+                                className="h-full transition-all duration-300"
+                                style={{
+                                  width: `${dayPct}%`,
+                                  backgroundColor: dayPct === 100 ? '#E5A93C' : '#1554D6',
+                                }}
+                              />
+                            </div>
+                          )}
                         </motion.button>
                       );
                     })}
@@ -636,18 +796,19 @@ export default function CalendarView({
           </div>
         </div>
 
-        {/* Side Panel: "Hoy" (Animated Progress Ring, Staggered Filters, Persistent Focus Strip & Day Wrap-Up) */}
+        {/* Rich Side Panel: "Hoy" + Mood Pulse + Quick Habits + Persistent Focus */}
         <aside className="xl:col-span-4 space-y-4">
-          {/* "Hoy" Editorial Card */}
           <div className="editorial-card p-5">
             <div className="flex items-center justify-between gap-3 pb-4 border-b border-black/[0.08]">
               <div>
                 <p className="font-display text-[10px] font-bold uppercase tracking-[0.16em] text-[#1554D6]">
-                  ✦ Panel Diario
+                  ✦ {tc.dailyPanel}
                 </p>
-                <h2 className="font-serif text-2xl font-bold text-[#0B1E42]">Hoy</h2>
+                <h2 className="font-serif text-2xl font-bold text-[#0B1E42]">
+                  {t.common.today}
+                </h2>
                 <p className="text-xs text-ink-muted capitalize">
-                  {formatLongDateES(todayKey)}
+                  {formatLongDate(todayKey, locale)}
                 </p>
               </div>
               <TodayProgressRing
@@ -656,13 +817,64 @@ export default function CalendarView({
               />
             </div>
 
-            {/* Filter Pills with Smooth Stagger */}
+            {/* Today's Mood / Energy Pulse */}
+            <div className="mt-3.5 flex items-center justify-between gap-2 rounded-xl bg-[#FAF9F4] border border-black/[0.06] px-3 py-2">
+              <span className="font-display text-[9.5px] font-bold uppercase tracking-wider text-ink-subtle">
+                {tc.energyLabel}
+              </span>
+              <div className="flex items-center gap-1">
+                {DAILY_MOODS.map((m) => {
+                  const active = currentMood === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => onSetMoodForDate(todayKey, m.id)}
+                      title={locale === 'en' ? m.labelEn : m.labelEs}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] transition ${
+                        active
+                          ? 'bg-[#0B1E42] text-[#E5A93C] shadow-sm'
+                          : 'text-ink-muted hover:bg-white'
+                      }`}
+                    >
+                      <span>{m.emoji}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Today's Quick Habit Pills */}
+            {habits.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {habits.slice(0, 4).map((h) => {
+                  const done = (h.completedDates || []).includes(todayKey);
+                  return (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => onToggleHabitDate(h.id, todayKey)}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-medium transition ${
+                        done
+                          ? 'border-transparent bg-[#1554D6] text-white'
+                          : 'border-black/10 bg-white text-ink-muted hover:border-[#1554D6]'
+                      }`}
+                    >
+                      {done ? <Check className="h-3 w-3" /> : <span>{h.icon}</span>}
+                      <span className="max-w-[110px] truncate">{h.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Filter Pills */}
             <div className="mt-3.5 flex flex-wrap gap-1.5">
               {[
-                { id: 'all', label: 'Todas' },
-                { id: 'pinned', label: '✦ Fijada' },
-                { id: 'meetings', label: 'Reuniones' },
-                { id: 'pending', label: 'Pendientes' },
+                { id: 'all', label: t.common.all },
+                { id: 'pinned', label: `✦ ${t.common.pinned}` },
+                { id: 'meetings', label: t.common.meetings },
+                { id: 'pending', label: t.common.pending },
               ].map((f) => (
                 <button
                   key={f.id}
@@ -679,31 +891,31 @@ export default function CalendarView({
               ))}
             </div>
 
-            {/* Quick Add for Today */}
-            <form onSubmit={(e) => handleQuickAdd(e, todayKey)} className="mt-3.5 flex gap-1.5">
+            {/* Quick Add */}
+            <form onSubmit={(e) => handleQuickAdd(e, todayKey)} className="mt-3 flex gap-1.5">
               <input
                 type="text"
                 value={quickTitle}
                 onChange={(e) => setQuickTitle(e.target.value)}
-                placeholder="Añadir a Hoy..."
+                placeholder={tc.addTodayPlaceholder}
                 className="min-w-0 flex-1 rounded-xl border border-black/12 bg-[#FAF9F4] px-3 py-2 text-xs text-[#1C1B18] placeholder:text-ink-subtle focus:border-[#1554D6] focus:bg-white focus:outline-none"
               />
               <select
-                value={quickProject}
-                onChange={(e) => setQuickProject(e.target.value)}
-                aria-label="Proyecto"
+                value={quickCategory}
+                onChange={(e) => setQuickCategory(e.target.value)}
+                aria-label="Category"
                 className="rounded-xl border border-black/12 bg-[#FAF9F4] px-2 py-2 text-[11px] text-ink-muted focus:border-[#1554D6] focus:outline-none"
               >
-                {PROJECTS.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {locale === 'en' ? c.labelEn : c.labelEs}
                   </option>
                 ))}
               </select>
               <button
                 type="submit"
                 className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0B1E42] text-white hover:bg-[#1554D6] transition"
-                aria-label="Añadir tarea hoy"
+                aria-label={t.common.newRecord}
               >
                 <Plus className="h-4 w-4" />
               </button>
@@ -715,18 +927,18 @@ export default function CalendarView({
               variants={motionProfile.listContainer}
               initial="hidden"
               animate="visible"
-              className="mt-4 space-y-2 max-h-[320px] overflow-y-auto pr-0.5"
+              className="mt-3.5 space-y-2 max-h-[290px] overflow-y-auto pr-0.5"
             >
               {filteredTodayItems.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-black/15 bg-[#FAF9F4] px-4 py-6 text-center">
                   <p className="text-sm text-[#E5A93C]">✦</p>
                   <p className="mt-1 text-xs font-medium text-[#0B1E42]">
-                    Sin elementos en este filtro
+                    {tc.noItemsFilter}
                   </p>
                 </div>
               ) : (
                 filteredTodayItems.map((item) => {
-                  const proj = getProjectMeta(item.project);
+                  const cat = getCategoryMeta(item.project, categories, locale);
                   return (
                     <motion.div
                       key={item.id}
@@ -744,7 +956,7 @@ export default function CalendarView({
                           checked={item.completed}
                           priority={item.priority || item.pinnedForDay}
                           reducedMotion={motionProfile.isReduced}
-                          ariaLabel={`Completar ${item.title}`}
+                          ariaLabel={item.title}
                           onToggle={() => onToggleComplete(item.id)}
                         />
 
@@ -778,7 +990,6 @@ export default function CalendarView({
                                   ? 'bg-[#E5A93C]/20 text-[#B8801C]'
                                   : 'text-ink-subtle opacity-60 hover:opacity-100 hover:text-[#E5A93C]'
                               }`}
-                              title="Fijar al frente hoy (máx. 1 por día)"
                             >
                               <Pin className="h-3.5 w-3.5" />
                             </motion.button>
@@ -787,9 +998,9 @@ export default function CalendarView({
                           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                             <span
                               className="rounded-full px-2 py-0.5 text-[10px] font-medium"
-                              style={{ backgroundColor: proj.bg, color: proj.text }}
+                              style={{ backgroundColor: cat.bg, color: cat.text }}
                             >
-                              {proj.label}
+                              {cat.label}
                             </span>
                             {item.time && (
                               <span className="text-[10px] font-medium tabular-nums text-ink-subtle">
@@ -801,6 +1012,7 @@ export default function CalendarView({
                               meetingUrl={item.meetingUrl}
                               time={item.time}
                               prepMinutes={item.prepMinutes}
+                              joinLabel={t.common.join}
                               compact
                             />
                           </div>
@@ -812,7 +1024,7 @@ export default function CalendarView({
               )}
             </motion.div>
 
-            {/* Cierre del Día CTA */}
+            {/* Day Wrap-Up */}
             <button
               id="open-day-wrapup-btn"
               type="button"
@@ -820,19 +1032,19 @@ export default function CalendarView({
               className="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-xl border border-[#0B1E42]/15 bg-[#F6F4EC] px-4 py-2.5 font-display text-[11px] font-bold uppercase tracking-[0.12em] text-[#0B1E42] hover:bg-[#0B1E42] hover:text-[#E5A93C] transition"
             >
               <MoonStar className="h-3.5 w-3.5" />
-              Cierre del Día
+              {tc.dayWrapUp}
             </button>
           </div>
 
-          {/* Persistent Focus Mini-Dial Card */}
+          {/* Persistent Focus Mini-Dial */}
           <div className="editorial-card p-4">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="font-display text-[10px] font-bold uppercase tracking-[0.16em] text-[#1554D6]">
-                  {focusTimer.isRunning ? '✦ Enfoque en curso' : 'Dial de Enfoque'}
+                  {focusTimer.isRunning ? `✦ ${tc.focusRunning}` : tc.focusDial}
                 </p>
                 <p className="mt-0.5 truncate text-xs font-medium text-[#0B1E42]">
-                  {activeItem ? activeItem.title : 'Sin tarea asignada'}
+                  {activeItem ? activeItem.title : tc.noActiveTask}
                 </p>
               </div>
               <button
@@ -840,7 +1052,7 @@ export default function CalendarView({
                 onClick={onOpenFocusView}
                 className="inline-flex items-center gap-1 rounded-lg bg-[#0B1E42]/5 px-2.5 py-1.5 text-xs font-medium text-[#0B1E42] hover:bg-[#1554D6] hover:text-white transition shrink-0"
               >
-                Focus
+                {t.common.focus}
                 <ArrowUpRight className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -856,11 +1068,11 @@ export default function CalendarView({
               >
                 {focusTimer.isRunning ? (
                   <>
-                    <Pause className="h-3.5 w-3.5" /> Pausar
+                    <Pause className="h-3.5 w-3.5" /> {tc.pause}
                   </>
                 ) : (
                   <>
-                    <Play className="h-3.5 w-3.5 fill-current" /> Iniciar
+                    <Play className="h-3.5 w-3.5 fill-current" /> {tc.start}
                   </>
                 )}
               </button>
@@ -869,7 +1081,7 @@ export default function CalendarView({
         </aside>
       </div>
 
-      {/* DayZoom "Bajo Cristal" Modal (Shared-Element Transition + Pin 1-per-day) */}
+      {/* DayZoom "Bajo Cristal" Modal */}
       <AnimatePresence>
         {zoomedDateKey && (
           <motion.div
@@ -888,11 +1100,9 @@ export default function CalendarView({
               transition={motionProfile.editorial}
               role="dialog"
               aria-modal="true"
-              aria-label={`Zoom de día ${zoomedDateKey}`}
               onClick={(e) => e.stopPropagation()}
               className="w-full max-w-xl overflow-hidden rounded-[24px] border border-white/60 bg-[#F6F4EC]/95 backdrop-blur-xl shadow-lifted"
             >
-              {/* Glass Lens Top Bar */}
               <div className="flex items-start justify-between gap-4 bg-[#0B1E42] px-6 py-5 text-[#F6F4EC]">
                 <div className="flex items-baseline gap-3.5">
                   <span className="font-serif text-5xl font-bold tabular-nums text-[#E5A93C] leading-none">
@@ -900,10 +1110,10 @@ export default function CalendarView({
                   </span>
                   <div>
                     <p className="font-display text-[10px] font-bold uppercase tracking-[0.18em] text-white/65">
-                      ✦ Vista bajo cristal
+                      ✦ {tc.dayZoomLabel}
                     </p>
                     <h3 className="mt-0.5 font-serif text-xl font-bold text-white capitalize">
-                      {formatLongDateES(zoomedDateKey)}
+                      {formatLongDate(zoomedDateKey, locale)}
                     </h3>
                   </div>
                 </div>
@@ -918,13 +1128,13 @@ export default function CalendarView({
                     }}
                     className="inline-flex items-center gap-1 rounded-xl bg-[#1554D6] px-3 py-1.5 font-display text-[10px] font-bold uppercase tracking-wider text-white hover:bg-[#1044B2] transition"
                   >
-                    <Plus className="h-3.5 w-3.5" /> Nuevo
+                    <Plus className="h-3.5 w-3.5" /> {t.common.newRecord}
                   </button>
                   <button
                     type="button"
                     onClick={() => setZoomedDateKey(null)}
                     className="rounded-lg p-1.5 text-white/70 hover:bg-white/10 hover:text-white transition"
-                    aria-label="Cerrar zoom de día"
+                    aria-label={t.common.close}
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -932,25 +1142,20 @@ export default function CalendarView({
               </div>
 
               <div className="p-5 sm:p-6 space-y-4 max-h-[70vh] overflow-y-auto">
-                <p className="text-xs text-ink-muted">
-                  Toca la chincheta dorada <span className="text-[#E5A93C] font-bold">✦</span> para anclar{' '}
-                  <strong className="text-[#0B1E42]">1 nota al frente</strong> en este día (las demás permanecen ordenadas en la agenda).
-                </p>
+                <p className="text-xs text-ink-muted">{tc.dayZoomHint}</p>
 
                 {zoomedDayItems.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-black/15 bg-white/80 py-10 text-center">
                     <p className="text-xl text-[#E5A93C]">✦</p>
                     <p className="mt-1 font-serif text-lg font-bold text-[#0B1E42]">
-                      Día despejado
+                      {tc.clearDay}
                     </p>
-                    <p className="mt-0.5 text-xs text-ink-muted">
-                      Agrega una tarea, nota o reunión para esta fecha.
-                    </p>
+                    <p className="mt-0.5 text-xs text-ink-muted">{tc.clearDayDesc}</p>
                   </div>
                 ) : (
                   <div className="space-y-2.5">
                     {zoomedDayItems.map((item) => {
-                      const proj = getProjectMeta(item.project);
+                      const cat = getCategoryMeta(item.project, categories, locale);
                       const paper = getPaperColorMeta(item.paperColor);
                       const isNavy = item.paperColor === 'navy';
 
@@ -973,7 +1178,7 @@ export default function CalendarView({
                               checked={item.completed}
                               priority={item.priority || item.pinnedForDay}
                               reducedMotion={motionProfile.isReduced}
-                              ariaLabel={`Completar ${item.title}`}
+                              ariaLabel={item.title}
                               onToggle={() => onToggleComplete(item.id)}
                             />
 
@@ -1015,16 +1220,14 @@ export default function CalendarView({
                                   }`}
                                 >
                                   <Pin className="h-3 w-3" />
-                                  {item.pinnedForDay ? 'Al frente ✦' : 'Fijar'}
+                                  {item.pinnedForDay ? tc.pinFront : tc.pin}
                                 </motion.button>
                               </div>
 
                               {item.notes && (
                                 <p
                                   className={`mt-1.5 whitespace-pre-line text-xs leading-relaxed ${
-                                    item.pinnedForDay && isNavy
-                                      ? 'text-white/80'
-                                      : 'text-ink-muted'
+                                    item.pinnedForDay && isNavy ? 'text-white/80' : 'text-ink-muted'
                                   }`}
                                 >
                                   {item.notes}
@@ -1035,9 +1238,9 @@ export default function CalendarView({
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span
                                     className="rounded-full px-2 py-0.5 text-[10px] font-medium"
-                                    style={{ backgroundColor: proj.bg, color: proj.text }}
+                                    style={{ backgroundColor: cat.bg, color: cat.text }}
                                   >
-                                    {proj.label}
+                                    {cat.label}
                                   </span>
                                   {item.time && (
                                     <span className="text-[11px] font-medium tabular-nums opacity-75">
@@ -1049,6 +1252,7 @@ export default function CalendarView({
                                     meetingUrl={item.meetingUrl}
                                     time={item.time}
                                     prepMinutes={item.prepMinutes}
+                                    joinLabel={t.common.join}
                                   />
                                 </div>
 
@@ -1058,10 +1262,9 @@ export default function CalendarView({
                                       type="button"
                                       onClick={() => onConvertNotesToTasks(item)}
                                       className="inline-flex items-center gap-1 rounded-lg bg-[#FFF6E1] px-2 py-1 text-[10px] font-display font-bold text-[#8C5E0B] hover:bg-[#E5A93C] hover:text-[#0B1E42] transition"
-                                      title="Convertir líneas de notas en tareas"
                                     >
                                       <ListChecks className="h-3 w-3" />
-                                      Notas → Tareas
+                                      {t.common.notesToTasks}
                                     </button>
                                   )}
                                   <button
@@ -1074,7 +1277,7 @@ export default function CalendarView({
                                     className="inline-flex items-center gap-1 rounded-lg bg-[#1554D6]/10 px-2 py-1 text-[10px] font-display font-bold text-[#1554D6] hover:bg-[#1554D6] hover:text-white transition"
                                   >
                                     <Target className="h-3 w-3" />
-                                    Focus
+                                    {t.common.focus}
                                   </button>
                                 </div>
                               </div>
