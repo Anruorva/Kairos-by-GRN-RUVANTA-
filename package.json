@@ -1,8 +1,8 @@
 {
   "name": "kairos-by-grn-ruvanta",
   "private": true,
-  "version": "1.0.0",
-  "description": "Kairos ✦ | GRN RUVANTA® — Time with intention. Interactive editorial planner & PWA workspace.",
+  "version": "2.0.0",
+  "description": "Kairos ✦ | GRN RUVANTA® — Time with intention. Tactile editorial planner, meetings manager & PWA workspace.",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,6 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "framer-motion": "^11.15.0",
     "lucide-react": "^0.469.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"

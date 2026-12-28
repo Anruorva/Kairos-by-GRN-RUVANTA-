@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Play,
   Pause,
@@ -8,83 +8,100 @@ import {
   Volume2,
   VolumeX,
   Plus,
-  Minus,
   Sparkles,
+  History,
+  ShieldCheck,
 } from 'lucide-react';
-import PomodoroDial from '../components/PomodoroDial';
-import { POMODORO_MODES } from '../hooks/usePomodoro';
-import { TASK_TAGS, toDateKey } from '../services/storage';
+import InteractiveFocusDial from '../components/InteractiveFocusDial';
+import MeetingBadge from '../components/MeetingBadge';
+import { getProjectMeta, toDateKey } from '../lib/planner';
 
-function getTagStyle(tagId) {
-  return (
-    TASK_TAGS.find((t) => t.id === tagId) || {
-      label: tagId || 'General',
-      bg: 'rgba(28,27,24,0.08)',
-      text: '#3F3D36',
-    }
-  );
+const PRESET_MINUTES = [15, 25, 45, 60];
+
+function formatSessionTime(iso) {
+  try {
+    const d = new Date(iso);
+    return d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
 }
 
 export default function FocusView({
-  tasks,
-  pomodoro,
-  pomodoroConfig,
-  onUpdatePomodoroConfig,
-  onSelectFocusTask,
-  onToggleTask,
-  onAddTask,
+  items,
+  focusTimer,
+  focusState,
+  onPatchFocus,
+  onSelectFocusItem,
+  onToggleComplete,
+  onCreateQuickItem,
+  onOpenEditModal,
+  motionProfile,
 }) {
   const [quickTitle, setQuickTitle] = useState('');
 
-  const activeTask = useMemo(
-    () => tasks.find((t) => t.id === pomodoroConfig.activeTaskId) || null,
-    [tasks, pomodoroConfig.activeTaskId]
+  const activeItem = useMemo(
+    () => items.find((i) => i.id === focusState.activeItemId) || null,
+    [items, focusState.activeItemId]
   );
 
-  const pendingTasks = useMemo(
+  const pendingItems = useMemo(
     () =>
-      tasks
-        .filter((t) => !t.completed)
+      items
+        .filter((i) => !i.completed)
         .sort((a, b) => {
-          if (a.priority !== b.priority) return a.priority === 'high' ? -1 : 1;
+          if (a.pinnedForDay !== b.pinnedForDay) return a.pinnedForDay ? -1 : 1;
+          if (a.priority !== b.priority) return a.priority ? -1 : 1;
           return a.date.localeCompare(b.date);
         }),
-    [tasks]
+    [items]
   );
 
-  const completedSessions = pomodoroConfig.completedSessions || 0;
-  const totalFocusMinutes = completedSessions * (pomodoroConfig.focusMinutes || 25);
+  const recentSessions = focusState.recentSessions || [];
+  const totalRecentMinutes = recentSessions.reduce(
+    (sum, s) => sum + (Number(s.durationMinutes) || 0),
+    0
+  );
 
-  const currentModeMinutes =
-    pomodoro.mode === 'shortBreak'
-      ? pomodoroConfig.shortBreakMinutes || 5
-      : pomodoro.mode === 'longBreak'
-        ? pomodoroConfig.longBreakMinutes || 15
-        : pomodoroConfig.focusMinutes || 25;
+  // Keyboard arrow control for 1–60m dial while FocusView is open & paused
+  useEffect(() => {
+    const onKey = (e) => {
+      if (focusTimer.isRunning) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const step = e.shiftKey ? 5 : 1;
+      if (e.key === 'ArrowRight') {
+        focusTimer.setDurationMinutes(focusTimer.durationMinutes + step);
+      } else if (e.key === 'ArrowLeft') {
+        focusTimer.setDurationMinutes(focusTimer.durationMinutes - step);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [focusTimer]);
 
   const handleQuickAddAndFocus = (e) => {
     e.preventDefault();
     const cleaned = quickTitle.trim();
     if (!cleaned) return;
-    const created = onAddTask({
+    const created = onCreateQuickItem({
       title: cleaned,
       date: toDateKey(new Date()),
-      tag: 'Profundo',
-      priority: 'high',
+      project: 'Estudio',
+      priority: true,
     });
-    if (created?.id) {
-      onSelectFocusTask(created.id);
-    }
+    if (created?.id) onSelectFocusItem(created.id);
     setQuickTitle('');
   };
 
   return (
-    <section className="animate-kairos-in space-y-6">
-      {/* Focus Header */}
+    <section className="space-y-6">
+      {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="font-display text-[11px] font-bold uppercase tracking-[0.18em] text-[#1554D6]">
-            ✦ Estudio de Enfoque Profundo
+            ✦ Estudio de Enfoque Persistente
           </p>
           <h1 className="mt-1 font-serif text-3xl sm:text-4xl font-bold text-[#0B1E42]">
             Time with intention.
@@ -94,20 +111,20 @@ export default function FocusView({
         <div className="flex items-center gap-2.5">
           <div className="rounded-xl border border-black/10 bg-white px-3.5 py-2 shadow-card flex items-center gap-3">
             <div>
-              <p className="text-[10px] font-display font-bold uppercase tracking-wider text-ink-subtle">
+              <p className="font-display text-[9.5px] font-bold uppercase tracking-wider text-ink-subtle">
                 Sesiones ✦
               </p>
-              <p className="font-display text-base font-bold tabular-nums text-[#0B1E42]">
-                {completedSessions}
+              <p className="font-serif text-lg font-bold tabular-nums text-[#0B1E42]">
+                {focusState.completedCount || 0}
               </p>
             </div>
             <div className="h-6 w-px bg-black/10" />
             <div>
-              <p className="text-[10px] font-display font-bold uppercase tracking-wider text-ink-subtle">
-                Tiempo profundo
+              <p className="font-display text-[9.5px] font-bold uppercase tracking-wider text-ink-subtle">
+                Últimas 3
               </p>
-              <p className="font-display text-base font-bold tabular-nums text-[#1554D6]">
-                {totalFocusMinutes} min
+              <p className="font-serif text-lg font-bold tabular-nums text-[#1554D6]">
+                {totalRecentMinutes}m
               </p>
             </div>
           </div>
@@ -116,19 +133,17 @@ export default function FocusView({
             id="focus-sound-toggle"
             type="button"
             onClick={() =>
-              onUpdatePomodoroConfig({
-                soundEnabled: pomodoroConfig.soundEnabled === false,
-              })
+              onPatchFocus({ soundEnabled: focusState.soundEnabled === false })
             }
             className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-black/10 bg-white text-[#0B1E42] shadow-card hover:border-[#1554D6] hover:text-[#1554D6] transition"
             title={
-              pomodoroConfig.soundEnabled === false
-                ? 'Activar campana al terminar'
+              focusState.soundEnabled === false
+                ? 'Activar campana al finalizar'
                 : 'Silenciar campana'
             }
             aria-label="Alternar sonido"
           >
-            {pomodoroConfig.soundEnabled === false ? (
+            {focusState.soundEnabled === false ? (
               <VolumeX className="h-4 w-4 text-ink-subtle" />
             ) : (
               <Volume2 className="h-4 w-4" />
@@ -137,84 +152,43 @@ export default function FocusView({
         </div>
       </div>
 
-      {/* Main Two-Column Focus Studio */}
+      {/* Two-column Focus Studio */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-        {/* Large Pomodoro Chronometer Stage */}
+        {/* Interactive 1–60 Minute Rotating Dial Stage */}
         <div className="editorial-card lg:col-span-7 p-6 sm:p-8 flex flex-col items-center">
-          {/* Mode Tabs */}
-          <div
-            role="tablist"
-            aria-label="Modo Pomodoro"
-            className="inline-flex flex-wrap justify-center gap-1 rounded-2xl bg-[#F6F4EC] p-1.5 border border-black/[0.07]"
-          >
-            {Object.values(POMODORO_MODES).map((item) => {
-              const active = pomodoro.mode === item.id;
+          {/* Quick Presets */}
+          <div className="inline-flex flex-wrap items-center justify-center gap-1.5 rounded-2xl bg-[#F6F4EC] p-1.5 border border-black/[0.07]">
+            {PRESET_MINUTES.map((mins) => {
+              const active = focusTimer.durationMinutes === mins;
               return (
                 <button
-                  key={item.id}
-                  id={`focus-mode-${item.id}`}
+                  key={mins}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => pomodoro.switchMode(item.id)}
-                  className={`rounded-xl px-4 py-2 text-xs font-display font-bold uppercase tracking-wider transition ${
+                  disabled={focusTimer.isRunning}
+                  onClick={() => focusTimer.setDurationMinutes(mins)}
+                  className={`rounded-xl px-4 py-1.5 font-display text-xs font-bold uppercase tracking-wider transition disabled:opacity-45 ${
                     active
-                      ? 'bg-[#0B1E42] text-white shadow-sm'
+                      ? 'bg-[#0B1E42] text-[#E5A93C] shadow-sm'
                       : 'text-ink-muted hover:text-[#0B1E42]'
                   }`}
                 >
-                  {item.label}
+                  {mins} min
                 </button>
               );
             })}
           </div>
 
-          {/* Large Dial */}
-          <div className="my-7">
-            <PomodoroDial
-              formattedTime={pomodoro.formattedTime}
-              progress={pomodoro.progress}
-              mode={pomodoro.mode}
-              modeLabel={pomodoro.modeMeta.label}
-              isRunning={pomodoro.isRunning}
-              completedSessions={completedSessions}
-              size="hero"
+          {/* 1–60m Tactile Dial */}
+          <div className="my-6">
+            <InteractiveFocusDial
+              durationMinutes={focusTimer.durationMinutes}
+              formattedTime={focusTimer.formattedTime}
+              progress={focusTimer.progress}
+              isRunning={focusTimer.isRunning}
+              completedCount={focusState.completedCount || 0}
+              reducedMotion={motionProfile.isReduced}
+              onChangeDuration={focusTimer.setDurationMinutes}
             />
-          </div>
-
-          {/* Subtle Duration Stepper (when paused) */}
-          <div className="mb-6 flex items-center gap-3 text-xs text-ink-muted">
-            <button
-              type="button"
-              disabled={pomodoro.isRunning || currentModeMinutes <= 1}
-              onClick={() =>
-                pomodoro.updateDuration(
-                  pomodoro.mode,
-                  Math.max(1, currentModeMinutes - (pomodoro.mode === 'focus' ? 5 : 1))
-                )
-              }
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-black/10 bg-[#FAF9F4] text-[#0B1E42] hover:border-[#1554D6] disabled:opacity-35 transition"
-              aria-label="Reducir duración"
-            >
-              <Minus className="h-3.5 w-3.5" />
-            </button>
-            <span className="font-medium tabular-nums">
-              Duración: <strong className="text-[#0B1E42]">{currentModeMinutes} min</strong>
-            </span>
-            <button
-              type="button"
-              disabled={pomodoro.isRunning || currentModeMinutes >= 90}
-              onClick={() =>
-                pomodoro.updateDuration(
-                  pomodoro.mode,
-                  Math.min(90, currentModeMinutes + (pomodoro.mode === 'focus' ? 5 : 1))
-                )
-              }
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-black/10 bg-[#FAF9F4] text-[#0B1E42] hover:border-[#1554D6] disabled:opacity-35 transition"
-              aria-label="Aumentar duración"
-            >
-              <Plus className="h-3.5 w-3.5" />
-            </button>
           </div>
 
           {/* Primary Controls */}
@@ -222,9 +196,9 @@ export default function FocusView({
             <button
               id="focus-reset-btn"
               type="button"
-              onClick={pomodoro.reset}
+              onClick={focusTimer.reset}
               className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-black/12 bg-[#FAF9F4] text-[#0B1E42] hover:border-[#0B1E42] transition"
-              aria-label="Reiniciar temporizador"
+              aria-label="Reiniciar dial"
               title="Reiniciar"
             >
               <RotateCcw className="h-5 w-5" />
@@ -233,10 +207,10 @@ export default function FocusView({
             <button
               id="focus-toggle-btn"
               type="button"
-              onClick={pomodoro.toggleRunning}
+              onClick={focusTimer.toggleRunning}
               className="flex-1 min-w-[180px] inline-flex h-12 items-center justify-center gap-2.5 rounded-2xl bg-[#1554D6] px-6 font-display text-sm font-bold uppercase tracking-[0.14em] text-white shadow-editorial hover:bg-[#1044B2] active:scale-[0.99] transition"
             >
-              {pomodoro.isRunning ? (
+              {focusTimer.isRunning ? (
                 <>
                   <Pause className="h-5 w-5" />
                   Pausar bloque
@@ -244,7 +218,7 @@ export default function FocusView({
               ) : (
                 <>
                   <Play className="h-5 w-5 fill-current" />
-                  Iniciar enfoque
+                  Iniciar ({focusTimer.durationMinutes}m)
                 </>
               )}
             </button>
@@ -252,58 +226,75 @@ export default function FocusView({
             <button
               id="focus-complete-cycle-btn"
               type="button"
-              onClick={pomodoro.completeEarly}
+              onClick={focusTimer.completeEarly}
               className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-black/12 bg-[#FAF9F4] text-[#0B1E42] hover:border-[#E5A93C] hover:text-[#9A6810] transition"
-              aria-label="Completar y pasar al siguiente ciclo"
-              title="Completar ciclo y avanzar"
+              aria-label="Registrar sesión completada"
+              title="Registrar sesión completada ahora"
             >
               <SkipForward className="h-5 w-5" />
             </button>
           </div>
 
-          <p className="mt-5 text-center text-xs text-ink-muted max-w-sm">
-            {pomodoro.modeMeta.description}
+          <p className="mt-4 inline-flex items-center gap-1.5 text-[11px] text-ink-muted">
+            <ShieldCheck className="h-3.5 w-3.5 text-[#1554D6]" />
+            {focusTimer.isRunning
+              ? 'Sesión protegida en localStorage: sobrevive si recargas la página.'
+              : 'Arrastra la perilla dorada o usa ← / → (Shift ±5 min) para elegir entre 1 y 60 min.'}
           </p>
         </div>
 
-        {/* Active Task Card & Task Selector */}
+        {/* Right Column: Active Task Spotlight + Last 3 Sessions + Queue */}
         <div className="lg:col-span-5 space-y-5">
-          {/* Active Task Spotlight Card */}
+          {/* Active Task Spotlight */}
           <div className="relative overflow-hidden rounded-[20px] bg-[#0B1E42] p-6 text-[#F6F4EC] shadow-editorial">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 font-display text-[10px] font-bold uppercase tracking-[0.18em] text-[#E5A93C]">
                 <Sparkles className="h-3.5 w-3.5" />
                 Tarea Activa
               </span>
-              {activeTask && (
-                <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-white/85">
-                  {activeTask.tag}
-                </span>
+              {activeItem && (
+                <button
+                  type="button"
+                  onClick={() => onOpenEditModal(activeItem)}
+                  className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-white/85 hover:bg-white/20 transition"
+                >
+                  {activeItem.project} · Editar
+                </button>
               )}
             </div>
 
-            {activeTask ? (
+            {activeItem ? (
               <div className="mt-3">
                 <h2
                   className={`font-serif text-2xl font-bold leading-snug ${
-                    activeTask.completed ? 'line-through text-white/55' : 'text-white'
+                    activeItem.completed ? 'line-through text-white/55' : 'text-white'
                   }`}
                 >
-                  {activeTask.title}
+                  {activeItem.title}
                 </h2>
 
-                {/* Session progress dots */}
+                {activeItem.meetingPlatform !== 'none' && (
+                  <div className="mt-3">
+                    <MeetingBadge
+                      meetingPlatform={activeItem.meetingPlatform}
+                      meetingUrl={activeItem.meetingUrl}
+                      time={activeItem.time}
+                      prepMinutes={activeItem.prepMinutes}
+                    />
+                  </div>
+                )}
+
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-white/12">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs text-white/70">Bloques:</span>
+                    <span className="text-xs text-white/70">Ciclos:</span>
                     <div className="flex items-center gap-1.5">
                       {Array.from({
                         length: Math.max(
-                          activeTask.estimatedPomodoros || 2,
-                          activeTask.completedPomodoros || 0
+                          activeItem.estimatedPomodoros || 2,
+                          activeItem.completedPomodoros || 0
                         ),
                       }).map((_, i) => {
-                        const filled = i < (activeTask.completedPomodoros || 0);
+                        const filled = i < (activeItem.completedPomodoros || 0);
                         return (
                           <span
                             key={i}
@@ -321,64 +312,114 @@ export default function FocusView({
                   <button
                     id="focus-complete-active-task"
                     type="button"
-                    onClick={() => onToggleTask(activeTask.id)}
+                    onClick={() => onToggleComplete(activeItem.id)}
                     className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 font-display text-[11px] font-bold uppercase tracking-wider transition ${
-                      activeTask.completed
+                      activeItem.completed
                         ? 'bg-[#E5A93C] text-[#0B1E42]'
                         : 'bg-white/12 text-white hover:bg-[#E5A93C] hover:text-[#0B1E42]'
                     }`}
                   >
                     <Check className="h-3.5 w-3.5 stroke-[2.5]" />
-                    {activeTask.completed ? 'Completada ✦' : 'Marcar lograda'}
+                    {activeItem.completed ? 'Lograda ✦' : 'Marcar lograda'}
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="mt-3 py-3">
+              <div className="mt-3 py-2">
                 <p className="font-serif text-xl font-bold text-white/90">
                   Ninguna tarea seleccionada
                 </p>
                 <p className="mt-1 text-xs text-white/65">
-                  Elige una prioridad de tu lista inferior o crea una intención dedicada.
+                  Elige un elemento de la cola o crea uno nuevo debajo.
                 </p>
               </div>
             )}
 
-            {/* Session Concrete Outcome Note */}
             <div className="mt-4 pt-4 border-t border-white/12">
               <label
                 htmlFor="focus-session-note"
                 className="block font-display text-[10px] font-bold uppercase tracking-[0.16em] text-white/60"
               >
-                Resultado deseado de este bloque
+                Intención concreta de este bloque
               </label>
               <input
                 id="focus-session-note"
                 type="text"
-                value={pomodoroConfig.sessionNote || ''}
-                onChange={(e) =>
-                  onUpdatePomodoroConfig({ sessionNote: e.target.value })
-                }
-                placeholder="Ej. Cerrar borrador y revisar detalles finales..."
+                value={focusState.sessionNote || ''}
+                onChange={(e) => onPatchFocus({ sessionNote: e.target.value })}
+                placeholder="Ej. Entregar minuta limpia antes de la reunión..."
                 className="mt-1.5 w-full rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs text-white placeholder:text-white/40 focus:border-[#E5A93C] focus:outline-none"
               />
             </div>
           </div>
 
-          {/* Pending Tasks Picker */}
+          {/* Historial de las últimas 3 sesiones */}
+          <div className="editorial-card p-5">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <History className="h-4 w-4 text-[#1554D6]" />
+                <h3 className="font-serif text-lg font-bold text-[#0B1E42]">
+                  Últimas 3 sesiones
+                </h3>
+              </div>
+              <span className="font-display text-[10px] font-bold uppercase tracking-wider text-ink-subtle">
+                Historial
+              </span>
+            </div>
+
+            {recentSessions.length === 0 ? (
+              <p className="py-4 text-center text-xs text-ink-muted">
+                Aún no completas un bloque. Tu historial aparecerá aquí.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {recentSessions.slice(0, 3).map((sess) => {
+                  const proj = getProjectMeta(sess.project);
+                  return (
+                    <div
+                      key={sess.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-black/[0.07] bg-[#FAF9F4] px-3.5 py-2.5"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-semibold text-[#0B1E42]">
+                          <span className="mr-1.5 text-[#E5A93C]">✦</span>
+                          {sess.itemTitle}
+                        </p>
+                        <div className="mt-1 flex items-center gap-2">
+                          <span
+                            className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                            style={{ backgroundColor: proj.bg, color: proj.text }}
+                          >
+                            {proj.label}
+                          </span>
+                          <span className="text-[10px] tabular-nums text-ink-subtle">
+                            {formatSessionTime(sess.completedAt)}
+                          </span>
+                        </div>
+                      </div>
+                      <span className="shrink-0 font-serif text-base font-bold tabular-nums text-[#1554D6]">
+                        {sess.durationMinutes}m
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Pending Focus Queue */}
           <div className="editorial-card p-5">
             <div className="flex items-center justify-between mb-3">
               <h3 className="font-serif text-lg font-bold text-[#0B1E42]">
                 Cola de enfoque
               </h3>
               <span className="text-xs font-medium text-ink-subtle tabular-nums">
-                {pendingTasks.length} pendientes
+                {pendingItems.length} pendientes
               </span>
             </div>
 
-            <form onSubmit={handleQuickAddAndFocus} className="mb-3.5 flex gap-2">
+            <form onSubmit={handleQuickAddAndFocus} className="mb-3 flex gap-2">
               <input
-                id="focus-quick-task-input"
                 type="text"
                 value={quickTitle}
                 onChange={(e) => setQuickTitle(e.target.value)}
@@ -394,60 +435,44 @@ export default function FocusView({
               </button>
             </form>
 
-            <div className="space-y-2 max-h-[280px] overflow-y-auto pr-0.5">
-              {pendingTasks.length === 0 ? (
-                <p className="py-6 text-center text-xs text-ink-muted">
-                  ✦ Todas tus tareas están completadas.
-                </p>
-              ) : (
-                pendingTasks.map((task) => {
-                  const selected = task.id === pomodoroConfig.activeTaskId;
-                  const tag = getTagStyle(task.tag);
+            <div className="space-y-1.5 max-h-[220px] overflow-y-auto pr-0.5">
+              {pendingItems.map((item) => {
+                const selected = item.id === focusState.activeItemId;
+                const proj = getProjectMeta(item.project);
 
-                  return (
-                    <button
-                      key={task.id}
-                      type="button"
-                      onClick={() => onSelectFocusTask(task.id)}
-                      className={`w-full flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition ${
-                        selected
-                          ? 'border-[#1554D6] bg-[#EEF4FF]/70 ring-1 ring-[#1554D6]/20'
-                          : 'border-black/[0.07] bg-[#FAF9F4]/60 hover:bg-white hover:border-black/15'
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onSelectFocusItem(item.id)}
+                    className={`w-full flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition ${
+                      selected
+                        ? 'border-[#1554D6] bg-[#EEF4FF]/70 ring-1 ring-[#1554D6]/20'
+                        : 'border-black/[0.07] bg-[#FAF9F4]/60 hover:bg-white hover:border-black/15'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-medium text-[#1C1B18]">
+                        {item.pinnedForDay && <span className="mr-1 text-[#E5A93C]">✦</span>}
+                        {item.title}
+                      </p>
+                      <span
+                        className="mt-1 inline-block rounded-full px-2 py-0.5 text-[9.5px] font-medium"
+                        style={{ backgroundColor: proj.bg, color: proj.text }}
+                      >
+                        {proj.label}
+                      </span>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 font-display text-[9.5px] font-bold uppercase ${
+                        selected ? 'bg-[#1554D6] text-white' : 'bg-black/[0.05] text-ink-muted'
                       }`}
                     >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-[#1C1B18]">
-                          {task.priority === 'high' && (
-                            <span className="mr-1.5 text-[#E5A93C]">✦</span>
-                          )}
-                          {task.title}
-                        </p>
-                        <div className="mt-1 flex items-center gap-2">
-                          <span
-                            className="rounded-full px-2 py-0.5 text-[10px] font-medium"
-                            style={{ backgroundColor: tag.bg, color: tag.text }}
-                          >
-                            {tag.label}
-                          </span>
-                          <span className="text-[10px] text-ink-subtle tabular-nums">
-                            {task.date}
-                          </span>
-                        </div>
-                      </div>
-
-                      <span
-                        className={`shrink-0 rounded-full px-2.5 py-1 font-display text-[10px] font-bold uppercase tracking-wider ${
-                          selected
-                            ? 'bg-[#1554D6] text-white'
-                            : 'bg-black/[0.05] text-ink-muted'
-                        }`}
-                      >
-                        {selected ? 'Activa' : 'Elegir'}
-                      </span>
-                    </button>
-                  );
-                })
-              )}
+                      {selected ? 'Activa' : 'Elegir'}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

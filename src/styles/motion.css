@@ -1,0 +1,125 @@
+/* ==========================================================================
+   Kairos ✦ | GRN RUVANTA® — High-Precision Editorial Motion Tokens
+   Controlled physics (160–420ms), zero excessive bounce, reduced-motion safe.
+   ========================================================================== */
+
+:root {
+  /* Durations */
+  --motion-micro: 160ms;
+  --motion-fast: 220ms;
+  --motion-editorial: 300ms;
+  --motion-sheet: 390ms;
+
+  /* Editorial Bezier Curves */
+  --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-tactile: cubic-bezier(0.19, 1, 0.22, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
+  /* Scale factor controlled by Settings -> Intensidad de animación */
+  --motion-scale: 1;
+}
+
+/* Soft editorial mode: slightly gentler travel & timing */
+[data-motion='soft'] {
+  --motion-micro: 180ms;
+  --motion-fast: 240ms;
+  --motion-editorial: 320ms;
+  --motion-sheet: 380ms;
+  --motion-scale: 0.7;
+}
+
+/* Full tactile mode: crisp physical response */
+[data-motion='tactile'] {
+  --motion-micro: 160ms;
+  --motion-fast: 210ms;
+  --motion-editorial: 290ms;
+  --motion-sheet: 400ms;
+  --motion-scale: 1;
+}
+
+/* Explicit reduced mode in Settings */
+[data-motion='reduced'] {
+  --motion-micro: 120ms;
+  --motion-fast: 160ms;
+  --motion-editorial: 180ms;
+  --motion-sheet: 180ms;
+  --motion-scale: 0;
+}
+
+/* Focus dial breathing pulse while timer is active */
+@keyframes kairosFocusPulse {
+  0%,
+  100% {
+    opacity: 0.32;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.68;
+    transform: scale(1.028);
+  }
+}
+
+.kairos-focus-pulse {
+  animation: kairosFocusPulse 2.8s var(--ease-editorial) infinite;
+}
+
+/* Gold ✦ completion micro-burst */
+@keyframes kairosSparkBurst {
+  0% {
+    opacity: 0;
+    transform: scale(0.45) rotate(-18deg);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.22) rotate(8deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.65) rotate(22deg);
+  }
+}
+
+.kairos-spark-burst {
+  animation: kairosSparkBurst 420ms var(--ease-editorial) forwards;
+}
+
+/* Tear-sheet paper perforation notch bar */
+.kairos-perforation {
+  background-image: radial-gradient(
+    circle at center,
+    rgba(11, 30, 66, 0.22) 1.5px,
+    transparent 1.7px
+  );
+  background-size: 14px 6px;
+  background-repeat: repeat-x;
+  background-position: center;
+}
+
+/* Smooth layered surface crossfade without flicker */
+.board-surface-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-editorial) var(--ease-editorial);
+}
+
+/* Respect OS reduced-motion preference AND explicit reduced intensity */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-micro: 120ms;
+    --motion-fast: 150ms;
+    --motion-editorial: 170ms;
+    --motion-sheet: 170ms;
+    --motion-scale: 0;
+  }
+
+  .kairos-focus-pulse,
+  .kairos-spark-burst {
+    animation: none !important;
+  }
+}
+
+[data-motion='reduced'] .kairos-focus-pulse,
+[data-motion='reduced'] .kairos-spark-burst {
+  animation: none !important;
+}
