@@ -93,6 +93,50 @@ export interface FocusState {
   recentSessions: FocusSessionRecord[]; // Last 3 completed sessions
 }
 
+export type PostItToneKey = 'gold-foil' | 'cream' | 'blue' | 'navy' | 'ivory';
+
+export interface CalendarPostItItem {
+  id: string;
+  date: string; // ISO YYYY-MM-DD
+  text: string;
+  tone: PostItToneKey;
+  tilt: number; // subtle editorial tilt in degrees (-1.6..1.6)
+  createdAt: string;
+}
+
+export interface GoldenReminder {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface GoldenNoteState {
+  title: string;
+  content: string;
+  reminders: GoldenReminder[];
+  updatedAt: string;
+}
+
+export interface HolidaySettings {
+  countries: string[]; // e.g. ['MX', 'US']
+  includeObservances: boolean;
+  includeLiturgical: boolean; // Semana Santa + Miércoles de Ceniza
+  includeSeasons: boolean; // Equinoccios y Solsticios
+  hemisphere: 'north' | 'south';
+}
+
+export interface ClockWeatherSettings {
+  use24h: boolean;
+  clocks: string[]; // preset IDs from WORLD_CLOCK_PRESETS
+  weatherCity: {
+    name: string;
+    lat: number;
+    lon: number;
+    country: string;
+  };
+  tempUnit: 'C' | 'F';
+}
+
 export interface KairosPlannerState {
   version: number;
   locale: LocaleKey;
@@ -105,6 +149,10 @@ export interface KairosPlannerState {
   intention: string;
   categories: CategoryConfig[];
   items: PlannerItem[];
+  postIts: CalendarPostItItem[];
+  goldenNote: GoldenNoteState;
+  holidaySettings: HolidaySettings;
+  clockWeather: ClockWeatherSettings;
   habits: HabitItem[];
   inbox: InboxNote[];
   countdowns: CountdownEvent[];
@@ -115,6 +163,68 @@ export interface KairosPlannerState {
   focus: FocusState;
   updatedAt?: string;
 }
+
+export const POSTIT_TONES: Array<{
+  id: PostItToneKey;
+  labelEs: string;
+  labelEn: string;
+  bg: string;
+  strip: string;
+  text: string;
+  border: string;
+  fold: string;
+}> = [
+  {
+    id: 'gold-foil',
+    labelEs: 'Oro Destello',
+    labelEn: 'Gold Foil',
+    bg: '#FFF6DE',
+    strip: '#E5A93C',
+    text: '#0B1E42',
+    border: 'rgba(229, 169, 60, 0.52)',
+    fold: '#EBD399',
+  },
+  {
+    id: 'cream',
+    labelEs: 'Crema Editorial',
+    labelEn: 'Editorial Cream',
+    bg: '#FAF7EE',
+    strip: '#0B1E42',
+    text: '#1C1B18',
+    border: 'rgba(11, 30, 66, 0.16)',
+    fold: '#E4DEC9',
+  },
+  {
+    id: 'blue',
+    labelEs: 'Azul Ruvanta',
+    labelEn: 'Ruvanta Blue',
+    bg: '#EDF3FF',
+    strip: '#1554D6',
+    text: '#0B1E42',
+    border: 'rgba(21, 84, 214, 0.28)',
+    fold: '#C8DAFC',
+  },
+  {
+    id: 'navy',
+    labelEs: 'Marino Ejecutivo',
+    labelEn: 'Executive Navy',
+    bg: '#0B1E42',
+    strip: '#E5A93C',
+    text: '#F6F4EC',
+    border: 'rgba(229, 169, 60, 0.45)',
+    fold: '#193569',
+  },
+  {
+    id: 'ivory',
+    labelEs: 'Marfil Seda',
+    labelEn: 'Silk Ivory',
+    bg: '#FFFFFF',
+    strip: '#1C1B18',
+    text: '#1C1B18',
+    border: 'rgba(28, 27, 24, 0.14)',
+    fold: '#E6E4DC',
+  },
+];
 
 export const THEME_PRESETS: Array<{
   id: ThemePresetKey;
@@ -809,9 +919,75 @@ export function createInitialPlannerState(locale: LocaleKey = 'es'): KairosPlann
     },
   ];
 
+  const postIts: CalendarPostItItem[] = [
+    {
+      id: 'postit_seed_1',
+      date: today,
+      text:
+        locale === 'en'
+          ? 'Review key priorities before 11:00 AM'
+          : 'Revisar acuerdos clave antes de las 11:00 AM',
+      tone: 'gold-foil',
+      tilt: -1.1,
+      createdAt: new Date().toISOString(),
+    },
+    {
+      id: 'postit_seed_2',
+      date: tomorrow,
+      text:
+        locale === 'en'
+          ? 'Confirm call links & prep notes'
+          : 'Confirmar enlaces y minuta de mañana',
+      tone: 'blue',
+      tilt: 0.9,
+      createdAt: new Date().toISOString(),
+    },
+  ];
+
+  const goldenNote: GoldenNoteState = {
+    title: locale === 'en' ? 'Golden Reminder ✦' : 'Nota Dorada ✦',
+    content:
+      locale === 'en'
+        ? 'Keep what matters most always in sight — urgent reminders, key dates, or your core intention.'
+        : 'Guarda aquí lo que nunca debes olvidar: recordatorios clave, fechas críticas o tu prioridad central.',
+    reminders: [
+      {
+        id: 'grem_1',
+        text: locale === 'en' ? 'Confirm important deadlines this week' : 'Confirmar entregas importantes esta semana',
+        done: false,
+      },
+      {
+        id: 'grem_2',
+        text: locale === 'en' ? 'Protect 1 distraction-free focus block' : 'Proteger 1 bloque de enfoque sin interrupciones',
+        done: false,
+      },
+    ],
+    updatedAt: new Date().toISOString(),
+  };
+
+  const holidaySettings: HolidaySettings = {
+    countries: ['MX'],
+    includeObservances: true,
+    includeLiturgical: true,
+    includeSeasons: true,
+    hemisphere: 'north',
+  };
+
+  const clockWeather: ClockWeatherSettings = {
+    use24h: false,
+    clocks: ['mx-cdmx', 'us-ny', 'es-mad'],
+    weatherCity: {
+      name: 'Ciudad de México',
+      lat: 19.4326,
+      lon: -99.1332,
+      country: 'MX',
+    },
+    tempUnit: 'C',
+  };
+
   const nowMs = Date.now();
   return {
-    version: 3,
+    version: 4,
     locale,
     theme: 'editorial',
     weekStartsOn: 'mon',
@@ -825,6 +1001,10 @@ export function createInitialPlannerState(locale: LocaleKey = 'es'): KairosPlann
         : 'Proteger el momento oportuno: foco sereno, días con propósito y cero ruido.',
     categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
     items: seedItems,
+    postIts,
+    goldenNote,
+    holidaySettings,
+    clockWeather,
     habits,
     inbox,
     countdowns,
@@ -870,4 +1050,8 @@ export function createInitialPlannerState(locale: LocaleKey = 'es'): KairosPlann
       ],
     },
   };
+}
+
+export function getPostItToneMeta(toneId: string) {
+  return POSTIT_TONES.find((t) => t.id === toneId) || POSTIT_TONES[0];
 }

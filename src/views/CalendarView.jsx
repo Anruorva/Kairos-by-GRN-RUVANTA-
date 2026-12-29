@@ -19,15 +19,28 @@ import {
   Check,
   Rows3,
   LayoutGrid,
+  StickyNote,
+  Sparkles,
+  Flag,
 } from 'lucide-react';
 import AnimatedCheck from '../components/AnimatedCheck';
 import MeetingBadge from '../components/MeetingBadge';
 import {
+  FormalPostItCard,
+  MiniCalendarPostIt,
+  QuickPostItModal,
+} from '../components/CalendarPostIt';
+import {
   DAILY_MOODS,
+  daysUntilDate,
   getCategoryMeta,
   getPaperColorMeta,
   toDateKey,
 } from '../lib/planner';
+import {
+  HOLIDAY_COUNTRIES,
+  buildHolidaysMapForYear,
+} from '../lib/holidays';
 import {
   buildMonthGrid,
   formatLongDate,
@@ -80,6 +93,39 @@ function TodayProgressRing({ completed, total }) {
   );
 }
 
+function getHolidayChipStyle(holiday) {
+  if (holiday.kind === 'statutory') {
+    return {
+      bg: '#0B1E42',
+      text: '#F6F4EC',
+      tagEs: 'De ley',
+      tagEn: 'Statutory',
+    };
+  }
+  if (holiday.kind === 'liturgical') {
+    return {
+      bg: 'rgba(11, 30, 66, 0.12)',
+      text: '#0B1E42',
+      tagEs: 'Litúrgico',
+      tagEn: 'Liturgical',
+    };
+  }
+  if (holiday.kind === 'season') {
+    return {
+      bg: 'rgba(46, 125, 107, 0.15)',
+      text: '#1D5B4C',
+      tagEs: 'Estación',
+      tagEn: 'Season',
+    };
+  }
+  return {
+    bg: 'rgba(229, 169, 60, 0.22)',
+    text: '#7D5107',
+    tagEs: 'Cultural',
+    tagEn: 'Observance',
+  };
+}
+
 export default function CalendarView({
   locale = 'es',
   userName = '',
@@ -90,6 +136,12 @@ export default function CalendarView({
   customBanners = {},
   categories,
   items,
+  postIts = [],
+  onAddPostIt,
+  onUpdatePostIt,
+  onDeletePostIt,
+  holidaySettings,
+  onUpdateHolidaySettings,
   habits = [],
   moodByDate = {},
   onSetMoodForDate,
@@ -113,6 +165,7 @@ export default function CalendarView({
   focusTimer,
   motionProfile,
 }) {
+  const isEn = locale === 'en';
   const t = getCopy(locale);
   const tc = t.calendar;
   const todayKey = useMemo(() => toDateKey(new Date()), []);
@@ -128,27 +181,63 @@ export default function CalendarView({
   });
   const [zoomedDateKey, setZoomedDateKey] = useState(null);
   const [todayFilter, setTodayFilter] = useState('all');
+  const [postItModal, setPostItModal] = useState({ open: false, date: todayKey });
 
-  // Notify App of active month index (for custom banner upload in Settings)
   useEffect(() => {
     onVisibleMonthChange?.(cursor.month);
   }, [cursor.month, onVisibleMonthChange]);
 
-  // TearSheet drag state
   const tearStartRef = useRef(null);
   const [tearOffset, setTearOffset] = useState({ x: 0, y: 0, active: false });
 
-  // Quick add in Hoy
   const [quickTitle, setQuickTitle] = useState('');
   const [quickCategory, setQuickCategory] = useState(categories[0]?.id || 'Personal');
 
-  // Inline intention editor
   const [editingIntention, setEditingIntention] = useState(false);
   const [intentionDraft, setIntentionDraft] = useState(intention);
 
   const monthPlate = useMemo(() => getMonthPlate(cursor.month), [cursor.month]);
-  const bannerImageSrc =
-    customBanners[String(cursor.month)] || monthPlate.art;
+  const bannerImageSrc = customBanners[String(cursor.month)] || monthPlate.art;
+
+  // Build deterministic Holidays + Semana Santa + Miércoles de Ceniza + Seasons for visible year & adjacent years
+  const holidaysByDate = useMemo(() => {
+    const opts = holidaySettings || {
+      countries: ['MX'],
+      includeObservances: true,
+      includeLiturgical: true,
+      includeSeasons: true,
+      hemisphere: 'north',
+    };
+    return {
+      ...buildHolidaysMapForYear(cursor.year - 1, opts),
+      ...buildHolidaysMapForYear(cursor.year, opts),
+      ...buildHolidaysMapForYear(cursor.year + 1, opts),
+    };
+  }, [cursor.year, holidaySettings]);
+
+  // Upcoming next 3 holidays / Semana Santa / Ash Wednesday / Seasons from today
+  const upcomingMilestones = useMemo(() => {
+    const nowYear = new Date().getFullYear();
+    const opts = holidaySettings || {
+      countries: ['MX'],
+      includeObservances: true,
+      includeLiturgical: true,
+      includeSeasons: true,
+      hemisphere: 'north',
+    };
+    const merged = {
+      ...buildHolidaysMapForYear(nowYear, opts),
+      ...buildHolidaysMapForYear(nowYear + 1, opts),
+    };
+    const flat = [];
+    for (const [dateKey, list] of Object.entries(merged)) {
+      if (dateKey >= todayKey) {
+        for (const ev of list) flat.push(ev);
+      }
+    }
+    flat.sort((a, b) => a.date.localeCompare(b.date));
+    return flat.slice(0, 4);
+  }, [holidaySettings, todayKey]);
 
   const visibleItems = useMemo(
     () => items.filter((item) => visibleProjects[item.project] !== false),
@@ -175,6 +264,15 @@ export default function CalendarView({
     }
     return map;
   }, [visibleItems]);
+
+  const postItsByDate = useMemo(() => {
+    const map = {};
+    for (const p of postIts) {
+      if (!map[p.date]) map[p.date] = [];
+      map[p.date].push(p);
+    }
+    return map;
+  }, [postIts]);
 
   const monthKey = `${cursor.year}-${String(cursor.month + 1).padStart(2, '0')}`;
 
@@ -211,6 +309,14 @@ export default function CalendarView({
     () => (zoomedDateKey ? itemsByDate[zoomedDateKey] || [] : []),
     [itemsByDate, zoomedDateKey]
   );
+  const zoomedDayHolidays = useMemo(
+    () => (zoomedDateKey ? holidaysByDate[zoomedDateKey] || [] : []),
+    [holidaysByDate, zoomedDateKey]
+  );
+  const zoomedDayPostIts = useMemo(
+    () => (zoomedDateKey ? postItsByDate[zoomedDateKey] || [] : []),
+    [postItsByDate, zoomedDateKey]
+  );
 
   const activeItem = useMemo(
     () => items.find((i) => i.id === activeItemId) || null,
@@ -238,7 +344,6 @@ export default function CalendarView({
     setCursor({ year: now.getFullYear(), month: now.getMonth(), dir: 1 });
   };
 
-  // Keyboard arrow month navigation
   useEffect(() => {
     const onKey = (e) => {
       if (zoomedDateKey) {
@@ -255,7 +360,6 @@ export default function CalendarView({
     return () => window.removeEventListener('keydown', onKey);
   }, [zoomedDateKey]);
 
-  // TearSheet drag peel
   const handleTearPointerDown = (e) => {
     if (e.button !== undefined && e.button !== 0) return;
     tearStartRef.current = { x: e.clientX, y: e.clientY };
@@ -314,6 +418,17 @@ export default function CalendarView({
     setQuickTitle('');
   };
 
+  const toggleCountry = (code) => {
+    const current = holidaySettings?.countries || ['MX'];
+    const exists = current.includes(code);
+    const next = exists
+      ? current.length > 1
+        ? current.filter((c) => c !== code)
+        : current
+      : [...current, code];
+    onUpdateHolidaySettings({ countries: next });
+  };
+
   const tearCurlStyle =
     tearOffset.active && !motionProfile.isReduced
       ? {
@@ -329,6 +444,7 @@ export default function CalendarView({
 
   const greeting = getTimeGreeting(locale);
   const currentMood = moodByDate[todayKey] || '';
+  const activeCountries = holidaySettings?.countries || ['MX'];
 
   return (
     <section className="space-y-5">
@@ -342,7 +458,6 @@ export default function CalendarView({
               : '#0B1E42',
         }}
       >
-        {/* Full-bleed Monthly Illustration with Smooth Crossfade */}
         {bannerMode !== 'minimal' && (
           <AnimatePresence mode="wait">
             <motion.img
@@ -358,7 +473,6 @@ export default function CalendarView({
           </AnimatePresence>
         )}
 
-        {/* Editorial Readability Scrim (keeps left typography razor-sharp & right art luminous) */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0"
@@ -370,7 +484,6 @@ export default function CalendarView({
           }}
         />
 
-        {/* Subtle Customize Artwork Button */}
         <button
           type="button"
           onClick={onOpenSettings}
@@ -378,19 +491,16 @@ export default function CalendarView({
           className="absolute right-4 top-4 z-20 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-[#0B1E42]/55 backdrop-blur-md px-3 py-1.5 font-display text-[10px] font-bold uppercase tracking-wider text-white/90 hover:border-[#E5A93C] hover:text-[#E5A93C] transition"
         >
           <ImageIcon className="h-3 w-3" />
-          <span className="hidden sm:inline">
-            {locale === 'en' ? 'Artwork' : 'Portada'}
-          </span>
+          <span className="hidden sm:inline">{isEn ? 'Artwork' : 'Portada'}</span>
         </button>
 
-        {/* Banner Content */}
         <div className="relative z-10 flex h-full flex-col justify-between gap-5 px-6 py-6 sm:px-8 sm:py-7 lg:flex-row lg:items-end">
           <div className="max-w-xl">
             <div className="flex flex-wrap items-center gap-2 text-[10.5px] font-display font-bold uppercase tracking-[0.2em] text-[#E5A93C]">
               <span>✦</span>
               <span>
                 {tc.editionPrefix} NO. {monthPlate.roman} ·{' '}
-                {locale === 'en' ? monthPlate.themeEn : monthPlate.themeEs}
+                {isEn ? monthPlate.themeEn : monthPlate.themeEs}
               </span>
             </div>
 
@@ -447,11 +557,10 @@ export default function CalendarView({
             )}
 
             <p className="mt-2 text-[11px] text-white/60">
-              — {locale === 'en' ? monthPlate.quoteEn : monthPlate.quoteEs}
+              — {isEn ? monthPlate.quoteEn : monthPlate.quoteEs}
             </p>
           </div>
 
-          {/* 3 Collector Glass KPI Chips */}
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="rounded-2xl border border-white/20 bg-[#0B1E42]/65 backdrop-blur-md px-4 py-2.5">
               <p className="font-display text-[9.5px] font-bold uppercase tracking-[0.14em] text-white/75">
@@ -489,72 +598,154 @@ export default function CalendarView({
         </div>
       </div>
 
-      {/* Category Layers + Density Switcher + New Button */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 font-display text-[10px] font-bold uppercase tracking-[0.16em] text-ink-subtle">
-            {t.common.layers}:
-          </span>
-          {categories.map((cat) => {
-            const active = visibleProjects[cat.id] !== false;
-            return (
+      {/* Controls Bar: Categories, Countries/Holidays, Post-it CTA & Density */}
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 font-display text-[10px] font-bold uppercase tracking-[0.16em] text-ink-subtle">
+              {t.common.layers}:
+            </span>
+            {categories.map((cat) => {
+              const active = visibleProjects[cat.id] !== false;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => onToggleProjectLayer(cat.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-all duration-200 ${
+                    active
+                      ? 'border-black/10 bg-white text-[#0B1E42] shadow-sm opacity-100'
+                      : 'border-dashed border-black/15 bg-[#FAF9F4] text-ink-subtle opacity-45'
+                  }`}
+                >
+                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: cat.dot }} />
+                  {isEn ? cat.labelEn : cat.labelEs}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-black/10 bg-white p-0.5 shadow-sm">
               <button
-                key={cat.id}
                 type="button"
-                onClick={() => onToggleProjectLayer(cat.id)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-all duration-200 ${
-                  active
-                    ? 'border-black/10 bg-white text-[#0B1E42] shadow-sm opacity-100'
-                    : 'border-dashed border-black/15 bg-[#FAF9F4] text-ink-subtle opacity-45'
+                onClick={() => onChangeDensity('editorial')}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition ${
+                  calendarDensity === 'editorial'
+                    ? 'bg-[#0B1E42] text-white'
+                    : 'text-ink-muted hover:text-[#0B1E42]'
                 }`}
               >
-                <span
-                  className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: cat.dot }}
-                />
-                {locale === 'en' ? cat.labelEn : cat.labelEs}
+                <LayoutGrid className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{tc.densityEditorial}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeDensity('compact')}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition ${
+                  calendarDensity === 'compact'
+                    ? 'bg-[#0B1E42] text-white'
+                    : 'text-ink-muted hover:text-[#0B1E42]'
+                }`}
+              >
+                <Rows3 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{tc.densityCompact}</span>
+              </button>
+            </div>
+
+            <button
+              id="calendar-add-postit-btn"
+              type="button"
+              onClick={() => setPostItModal({ open: true, date: todayKey })}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5A93C] bg-[#FFF6DE] px-3 py-2 font-display text-[11px] font-bold uppercase tracking-wider text-[#0B1E42] shadow-sm hover:bg-[#E5A93C] transition"
+            >
+              <StickyNote className="h-3.5 w-3.5 text-[#9A6810]" />
+              + Post-it
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenNewItemModal(todayKey)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1554D6] px-3.5 py-2 font-display text-[11px] font-bold uppercase tracking-wider text-white shadow-sm hover:bg-[#1044B2] transition"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {t.common.newRecordFull}
+            </button>
+          </div>
+        </div>
+
+        {/* Multi-Country Holidays, Semana Santa & Seasons Quick Bar */}
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-black/[0.07] bg-white/80 px-3 py-2">
+          <span className="inline-flex items-center gap-1 mr-1 font-display text-[9.5px] font-bold uppercase tracking-[0.14em] text-ink-subtle">
+            <Flag className="h-3 w-3 text-[#1554D6]" />
+            {isEn ? 'Holidays:' : 'Festivos:'}
+          </span>
+          {HOLIDAY_COUNTRIES.map((c) => {
+            const active = activeCountries.includes(c.id);
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => toggleCountry(c.id)}
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition ${
+                  active
+                    ? 'bg-[#0B1E42] text-white shadow-sm'
+                    : 'bg-[#FAF9F4] border border-black/10 text-ink-muted hover:text-[#0B1E42]'
+                }`}
+              >
+                {c.flag} {c.id}
               </button>
             );
           })}
-        </div>
 
-        <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-xl border border-black/10 bg-white p-0.5 shadow-sm">
-            <button
-              type="button"
-              onClick={() => onChangeDensity('editorial')}
-              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition ${
-                calendarDensity === 'editorial'
-                  ? 'bg-[#0B1E42] text-white'
-                  : 'text-ink-muted hover:text-[#0B1E42]'
-              }`}
-              title={tc.densityEditorial}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{tc.densityEditorial}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeDensity('compact')}
-              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition ${
-                calendarDensity === 'compact'
-                  ? 'bg-[#0B1E42] text-white'
-                  : 'text-ink-muted hover:text-[#0B1E42]'
-              }`}
-              title={tc.densityCompact}
-            >
-              <Rows3 className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{tc.densityCompact}</span>
-            </button>
-          </div>
+          <span className="mx-1 h-4 w-px bg-black/10" />
 
           <button
             type="button"
-            onClick={() => onOpenNewItemModal(todayKey)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1554D6] px-3.5 py-2 font-display text-[11px] font-bold uppercase tracking-wider text-white shadow-sm hover:bg-[#1044B2] transition"
+            onClick={() =>
+              onUpdateHolidaySettings({
+                includeObservances: !holidaySettings?.includeObservances,
+              })
+            }
+            className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-medium transition ${
+              holidaySettings?.includeObservances
+                ? 'bg-[#FFF5DC] border border-[#E5A93C]/50 text-[#7D5107]'
+                : 'bg-[#FAF9F4] text-ink-subtle opacity-60'
+            }`}
           >
-            <Plus className="h-3.5 w-3.5" />
-            {t.common.newRecordFull}
+            {isEn ? 'Cultural' : 'No de ley'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateHolidaySettings({
+                includeLiturgical: !holidaySettings?.includeLiturgical,
+              })
+            }
+            className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-medium transition ${
+              holidaySettings?.includeLiturgical
+                ? 'bg-[#EEF4FF] border border-[#1554D6]/30 text-[#0B1E42]'
+                : 'bg-[#FAF9F4] text-ink-subtle opacity-60'
+            }`}
+          >
+            ✝ {isEn ? 'Holy Week & Ash Wed' : 'Semana Santa y Ceniza'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateHolidaySettings({
+                includeSeasons: !holidaySettings?.includeSeasons,
+              })
+            }
+            className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-medium transition ${
+              holidaySettings?.includeSeasons
+                ? 'bg-[#E6F4F0] border border-[#2E7D6B]/30 text-[#1D5B4C]'
+                : 'bg-[#FAF9F4] text-ink-subtle opacity-60'
+            }`}
+          >
+            🌿 {isEn ? 'Seasons' : 'Estaciones'}
           </button>
         </div>
       </div>
@@ -562,14 +753,12 @@ export default function CalendarView({
       {/* Split Layout: TearSheet Calendar (8 cols) + Rich "Hoy" Panel (4 cols) */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 items-start">
         <div className="xl:col-span-8 relative">
-          {/* Physical Calendar Pad Back Stack */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-3 -bottom-2 top-3 rounded-[20px] border border-black/[0.08] bg-[#FAF9F4]"
           />
 
           <div style={tearCurlStyle} className="relative z-10">
-            {/* Tear Perforation Strip */}
             <div
               id="calendar-tear-strip"
               onPointerDown={handleTearPointerDown}
@@ -625,7 +814,6 @@ export default function CalendarView({
 
             <div className="h-2.5 border-x border-black/10 bg-white kairos-perforation" />
 
-            {/* Animated TearSheet Month Grid */}
             <div className="relative overflow-hidden rounded-b-[20px] border border-t-0 border-black/10 bg-white shadow-editorial">
               <AnimatePresence mode="popLayout" custom={cursor.dir} initial={false}>
                 <motion.div
@@ -651,6 +839,8 @@ export default function CalendarView({
                   <div className="grid grid-cols-7 gap-1.5">
                     {monthCells.map((cell) => {
                       const dayItems = itemsByDate[cell.dateKey] || [];
+                      const dayHolidays = holidaysByDate[cell.dateKey] || [];
+                      const dayPostIts = postItsByDate[cell.dateKey] || [];
                       const doneCount = dayItems.filter((i) => i.completed).length;
                       const dayPct =
                         dayItems.length > 0
@@ -658,30 +848,40 @@ export default function CalendarView({
                           : 0;
                       const pinnedItem = dayItems.find((i) => i.pinnedForDay);
                       const hasMeeting = dayItems.some((i) => i.meetingPlatform !== 'none');
+                      const hasStatutory = dayHolidays.some((h) => h.kind === 'statutory');
                       const moodId = moodByDate[cell.dateKey];
                       const moodObj = moodId ? DAILY_MOODS.find((m) => m.id === moodId) : null;
                       const isToday = cell.dateKey === todayKey;
 
                       return (
-                        <motion.button
+                        <motion.div
                           key={cell.dateKey}
                           layoutId={
                             motionProfile.isReduced ? undefined : `day-cell-${cell.dateKey}`
                           }
-                          type="button"
+                          role="button"
+                          tabIndex={0}
                           onClick={() => setZoomedDateKey(cell.dateKey)}
-                          className={`group relative flex flex-col justify-between rounded-xl border p-1.5 sm:p-2 text-left transition-colors overflow-hidden ${
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setZoomedDateKey(cell.dateKey);
+                            }
+                          }}
+                          className={`group relative flex flex-col justify-between rounded-xl border p-1.5 sm:p-2 text-left transition-colors overflow-hidden cursor-pointer ${
                             calendarDensity === 'compact'
-                              ? 'min-h-[62px] sm:min-h-[80px]'
-                              : 'min-h-[76px] sm:min-h-[112px]'
+                              ? 'min-h-[66px] sm:min-h-[86px]'
+                              : 'min-h-[82px] sm:min-h-[122px]'
                           } ${
                             isToday
                               ? 'border-[#1554D6]/60 bg-[#EEF4FF]/45 ring-1 ring-[#1554D6]/20'
-                              : cell.inCurrentMonth
-                                ? cell.isWeekend
-                                  ? 'border-black/[0.06] bg-[#FAF7EE]/70 hover:border-[#1554D6]/40'
-                                  : 'border-black/[0.07] bg-white hover:border-[#1554D6]/45 hover:bg-[#FAF9F4]'
-                                : 'border-transparent bg-[#F6F4EC]/50 text-ink-subtle opacity-70'
+                              : hasStatutory && cell.inCurrentMonth
+                                ? 'border-[#0B1E42]/25 bg-[#F4F7FC]'
+                                : cell.inCurrentMonth
+                                  ? cell.isWeekend
+                                    ? 'border-black/[0.06] bg-[#FAF7EE]/70 hover:border-[#1554D6]/40'
+                                    : 'border-black/[0.07] bg-white hover:border-[#1554D6]/45 hover:bg-[#FAF9F4]'
+                                  : 'border-transparent bg-[#F6F4EC]/50 text-ink-subtle opacity-70'
                           }`}
                         >
                           <div className="flex items-center justify-between w-full gap-1">
@@ -689,38 +889,62 @@ export default function CalendarView({
                               className={`inline-flex h-6 w-6 items-center justify-center rounded-full font-display text-xs font-bold tabular-nums ${
                                 isToday
                                   ? 'bg-[#0B1E42] text-white'
-                                  : cell.inCurrentMonth
-                                    ? 'text-[#1C1B18]'
-                                    : 'text-ink-subtle/70'
+                                  : hasStatutory && cell.inCurrentMonth
+                                    ? 'bg-[#1554D6] text-white'
+                                    : cell.inCurrentMonth
+                                      ? 'text-[#1C1B18]'
+                                      : 'text-ink-subtle/70'
                               }`}
                             >
                               {cell.dayNumber}
                             </span>
 
-                            <div className="flex items-center gap-1">
+                            <div className="flex items-center gap-0.5">
+                              {/* Quick stick Post-it on hover */}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setPostItModal({ open: true, date: cell.dateKey });
+                                }}
+                                title={isEn ? 'Stick Post-it' : 'Pegar Post-it'}
+                                className="hidden sm:inline-flex opacity-0 group-hover:opacity-100 rounded p-0.5 text-[#9A6810] hover:bg-[#FFF5DC] transition"
+                              >
+                                <StickyNote className="h-3 w-3" />
+                              </button>
                               {moodObj && (
-                                <span
-                                  className="hidden sm:inline text-[10px] leading-none"
-                                  title={locale === 'en' ? moodObj.labelEn : moodObj.labelEs}
-                                >
+                                <span className="hidden sm:inline text-[10px] leading-none">
                                   {moodObj.emoji}
                                 </span>
                               )}
                               {hasMeeting && <Video className="h-3 w-3 text-[#1554D6]" />}
                               {pinnedItem && (
-                                <span
-                                  className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#E5A93C] text-[9px] text-[#0B1E42] shadow-sm"
-                                  title={pinnedItem.title}
-                                >
+                                <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#E5A93C] text-[9px] text-[#0B1E42] shadow-sm">
                                   ✦
                                 </span>
                               )}
                             </div>
                           </div>
 
-                          {/* Mobile dots */}
+                          {/* Mobile compact indicators */}
                           <div className="mt-1 flex sm:hidden flex-wrap gap-1">
-                            {dayItems.slice(0, 4).map((it) => {
+                            {dayHolidays.slice(0, 1).map((h, i) => (
+                              <span
+                                key={`mh-${i}`}
+                                className="h-1.5 w-3 rounded-full"
+                                style={{
+                                  backgroundColor:
+                                    h.kind === 'statutory' ? '#0B1E42' : '#E5A93C',
+                                }}
+                              />
+                            ))}
+                            {dayPostIts.slice(0, 1).map((p) => (
+                              <span
+                                key={p.id}
+                                className="h-2 w-2 rounded-[2px] border border-[#C8881D] bg-[#FFF5DC]"
+                              />
+                            ))}
+                            {dayItems.slice(0, 3).map((it) => {
                               const cat = getCategoryMeta(it.project, categories, locale);
                               return (
                                 <span
@@ -738,16 +962,50 @@ export default function CalendarView({
                             })}
                           </div>
 
-                          {/* Desktop chips */}
-                          <div className="hidden sm:flex flex-col gap-1 w-full mt-1.5 pb-1">
+                          {/* Desktop holidays + formal animated Post-its + task chips */}
+                          <div className="hidden sm:flex flex-col gap-1 w-full mt-1 pb-1">
+                            {dayHolidays.slice(0, 1).map((h, idx) => {
+                              const st = getHolidayChipStyle(h);
+                              return (
+                                <div
+                                  key={`hol-${idx}`}
+                                  style={{ backgroundColor: st.bg, color: st.text }}
+                                  className="truncate rounded px-1.5 py-0.5 font-display text-[9.5px] font-bold leading-tight"
+                                  title={isEn ? h.nameEn : h.nameEs}
+                                >
+                                  {h.emoji || h.flag || h.badge || '✦'}{' '}
+                                  {isEn ? h.nameEn : h.nameEs}
+                                </div>
+                              );
+                            })}
+
+                            <AnimatePresence initial={false}>
+                              {dayPostIts
+                                .slice(0, calendarDensity === 'compact' ? 1 : 2)
+                                .map((postIt) => (
+                                  <MiniCalendarPostIt
+                                    key={postIt.id}
+                                    postIt={postIt}
+                                    reducedMotion={motionProfile.isReduced}
+                                  />
+                                ))}
+                            </AnimatePresence>
+
                             {dayItems
-                              .slice(0, calendarDensity === 'compact' ? 1 : 2)
+                              .slice(
+                                0,
+                                Math.max(
+                                  0,
+                                  (calendarDensity === 'compact' ? 1 : 2) -
+                                    Math.min(1, dayPostIts.length)
+                                )
+                              )
                               .map((it) => {
                                 const cat = getCategoryMeta(it.project, categories, locale);
                                 return (
                                   <div
                                     key={it.id}
-                                    className={`truncate rounded-md px-1.5 py-0.5 text-[10.5px] font-medium leading-tight ${
+                                    className={`truncate rounded-md px-1.5 py-0.5 text-[10px] font-medium leading-tight ${
                                       it.completed
                                         ? 'bg-black/[0.04] text-ink-subtle line-through'
                                         : it.pinnedForDay
@@ -766,15 +1024,15 @@ export default function CalendarView({
                                   </div>
                                 );
                               })}
-                            {dayItems.length > (calendarDensity === 'compact' ? 1 : 2) && (
-                              <span className="px-1 text-[10px] font-medium text-ink-subtle">
-                                +{dayItems.length - (calendarDensity === 'compact' ? 1 : 2)}{' '}
+
+                            {dayItems.length + dayPostIts.length + dayHolidays.length > 3 && (
+                              <span className="px-1 text-[9.5px] font-medium text-ink-subtle">
+                                +{dayItems.length + dayPostIts.length + dayHolidays.length - 3}{' '}
                                 {tc.more}
                               </span>
                             )}
                           </div>
 
-                          {/* Subtle Completion Micro-Progress Bar */}
                           {dayItems.length > 0 && (
                             <div className="absolute inset-x-0 bottom-0 h-[3px] bg-black/[0.05]">
                               <div
@@ -786,7 +1044,7 @@ export default function CalendarView({
                               />
                             </div>
                           )}
-                        </motion.button>
+                        </motion.div>
                       );
                     })}
                   </div>
@@ -796,7 +1054,7 @@ export default function CalendarView({
           </div>
         </div>
 
-        {/* Rich Side Panel: "Hoy" + Mood Pulse + Quick Habits + Persistent Focus */}
+        {/* Rich Side Panel: "Hoy", Upcoming Holidays & Persistent Focus */}
         <aside className="xl:col-span-4 space-y-4">
           <div className="editorial-card p-5">
             <div className="flex items-center justify-between gap-3 pb-4 border-b border-black/[0.08]">
@@ -817,7 +1075,7 @@ export default function CalendarView({
               />
             </div>
 
-            {/* Today's Mood / Energy Pulse */}
+            {/* Today's Mood Pulse */}
             <div className="mt-3.5 flex items-center justify-between gap-2 rounded-xl bg-[#FAF9F4] border border-black/[0.06] px-3 py-2">
               <span className="font-display text-[9.5px] font-bold uppercase tracking-wider text-ink-subtle">
                 {tc.energyLabel}
@@ -830,7 +1088,7 @@ export default function CalendarView({
                       key={m.id}
                       type="button"
                       onClick={() => onSetMoodForDate(todayKey, m.id)}
-                      title={locale === 'en' ? m.labelEn : m.labelEs}
+                      title={isEn ? m.labelEn : m.labelEs}
                       className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] transition ${
                         active
                           ? 'bg-[#0B1E42] text-[#E5A93C] shadow-sm'
@@ -844,7 +1102,7 @@ export default function CalendarView({
               </div>
             </div>
 
-            {/* Today's Quick Habit Pills */}
+            {/* Quick Habit Pills */}
             {habits.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {habits.slice(0, 4).map((h) => {
@@ -891,7 +1149,6 @@ export default function CalendarView({
               ))}
             </div>
 
-            {/* Quick Add */}
             <form onSubmit={(e) => handleQuickAdd(e, todayKey)} className="mt-3 flex gap-1.5">
               <input
                 type="text"
@@ -908,7 +1165,7 @@ export default function CalendarView({
               >
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {locale === 'en' ? c.labelEn : c.labelEs}
+                    {isEn ? c.labelEn : c.labelEs}
                   </option>
                 ))}
               </select>
@@ -921,13 +1178,12 @@ export default function CalendarView({
               </button>
             </form>
 
-            {/* Staggered Today Items */}
             <motion.div
               key={todayFilter}
               variants={motionProfile.listContainer}
               initial="hidden"
               animate="visible"
-              className="mt-3.5 space-y-2 max-h-[290px] overflow-y-auto pr-0.5"
+              className="mt-3.5 space-y-2 max-h-[260px] overflow-y-auto pr-0.5"
             >
               {filteredTodayItems.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-black/15 bg-[#FAF9F4] px-4 py-6 text-center">
@@ -1024,7 +1280,6 @@ export default function CalendarView({
               )}
             </motion.div>
 
-            {/* Day Wrap-Up */}
             <button
               id="open-day-wrapup-btn"
               type="button"
@@ -1035,6 +1290,54 @@ export default function CalendarView({
               {tc.dayWrapUp}
             </button>
           </div>
+
+          {/* Upcoming Holidays, Semana Santa & Seasons Mini-Card */}
+          {upcomingMilestones.length > 0 && (
+            <div className="editorial-card p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 font-display text-[10px] font-bold uppercase tracking-[0.16em] text-[#0B1E42]">
+                  <Sparkles className="h-3.5 w-3.5 text-[#E5A93C]" />
+                  {isEn ? 'Upcoming Holidays & Dates' : 'Próximos Festivos y Fechas'}
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                {upcomingMilestones.map((ev, idx) => {
+                  const st = getHolidayChipStyle(ev);
+                  const diff = daysUntilDate(ev.date);
+                  return (
+                    <button
+                      key={`${ev.date}-${idx}`}
+                      type="button"
+                      onClick={() => setZoomedDateKey(ev.date)}
+                      className="w-full flex items-center justify-between gap-2 rounded-xl border border-black/[0.06] bg-[#FAF9F4] px-3 py-2 text-left hover:border-[#1554D6]/35 hover:bg-white transition"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-[#0B1E42]">
+                          {ev.emoji || ev.flag || ev.badge || '✦'}{' '}
+                          {isEn ? ev.nameEn : ev.nameEs}
+                        </p>
+                        <div className="mt-0.5 flex items-center gap-1.5">
+                          <span
+                            className="rounded px-1.5 py-0.5 font-display text-[9px] font-bold uppercase"
+                            style={{ backgroundColor: st.bg, color: st.text }}
+                          >
+                            {isEn ? st.tagEn : st.tagEs}
+                          </span>
+                          <span className="text-[10px] tabular-nums text-ink-subtle">
+                            {ev.date}
+                          </span>
+                        </div>
+                      </div>
+                      <span className="shrink-0 font-display text-[11px] font-bold tabular-nums text-[#1554D6]">
+                        {diff === 0 ? t.common.today : `${diff}d`}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Persistent Focus Mini-Dial */}
           <div className="editorial-card p-4">
@@ -1081,7 +1384,7 @@ export default function CalendarView({
         </aside>
       </div>
 
-      {/* DayZoom "Bajo Cristal" Modal */}
+      {/* DayZoom "Bajo Cristal" Modal (Now with Holidays, Seasons & Formal Animated Post-its!) */}
       <AnimatePresence>
         {zoomedDateKey && (
           <motion.div
@@ -1101,7 +1404,7 @@ export default function CalendarView({
               role="dialog"
               aria-modal="true"
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-xl overflow-hidden rounded-[24px] border border-white/60 bg-[#F6F4EC]/95 backdrop-blur-xl shadow-lifted"
+              className="w-full max-w-2xl overflow-hidden rounded-[24px] border border-white/60 bg-[#F6F4EC]/95 backdrop-blur-xl shadow-lifted"
             >
               <div className="flex items-start justify-between gap-4 bg-[#0B1E42] px-6 py-5 text-[#F6F4EC]">
                 <div className="flex items-baseline gap-3.5">
@@ -1119,6 +1422,13 @@ export default function CalendarView({
                 </div>
 
                 <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPostItModal({ open: true, date: zoomedDateKey })}
+                    className="inline-flex items-center gap-1 rounded-xl bg-[#E5A93C] px-3 py-1.5 font-display text-[10px] font-bold uppercase tracking-wider text-[#0B1E42] hover:brightness-105 transition"
+                  >
+                    <StickyNote className="h-3.5 w-3.5" /> + Post-it
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -1141,11 +1451,56 @@ export default function CalendarView({
                 </div>
               </div>
 
-              <div className="p-5 sm:p-6 space-y-4 max-h-[70vh] overflow-y-auto">
+              <div className="p-5 sm:p-6 space-y-4 max-h-[72vh] overflow-y-auto">
+                {/* Holidays / Semana Santa / Season Banner for this Date */}
+                {zoomedDayHolidays.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {zoomedDayHolidays.map((h, idx) => {
+                      const st = getHolidayChipStyle(h);
+                      return (
+                        <div
+                          key={`zh-${idx}`}
+                          style={{ backgroundColor: st.bg, color: st.text }}
+                          className="inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold shadow-sm"
+                        >
+                          <span>{h.emoji || h.flag || h.badge || '✦'}</span>
+                          <span>{isEn ? h.nameEn : h.nameEs}</span>
+                          <span className="rounded bg-black/10 px-1.5 py-0.5 font-display text-[9px] uppercase tracking-wider">
+                            {isEn ? st.tagEn : st.tagEs}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Formal Animated GRN Ruvanta Post-its for this Date */}
+                {zoomedDayPostIts.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="font-display text-[10px] font-bold uppercase tracking-[0.16em] text-[#8A5A10]">
+                      ✦ {isEn ? 'Editorial Post-its on this day' : 'Post-its Editoriales de este día'}
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <AnimatePresence initial={false}>
+                        {zoomedDayPostIts.map((postIt) => (
+                          <FormalPostItCard
+                            key={postIt.id}
+                            postIt={postIt}
+                            locale={locale}
+                            reducedMotion={motionProfile.isReduced}
+                            onUpdate={onUpdatePostIt}
+                            onDelete={onDeletePostIt}
+                          />
+                        ))}
+                      </AnimatePresence>
+                    </div>
+                  </div>
+                )}
+
                 <p className="text-xs text-ink-muted">{tc.dayZoomHint}</p>
 
                 {zoomedDayItems.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-black/15 bg-white/80 py-10 text-center">
+                  <div className="rounded-2xl border border-dashed border-black/15 bg-white/80 py-8 text-center">
                     <p className="text-xl text-[#E5A93C]">✦</p>
                     <p className="mt-1 font-serif text-lg font-bold text-[#0B1E42]">
                       {tc.clearDay}
@@ -1293,6 +1648,16 @@ export default function CalendarView({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Formal Animated Quick Post-it Modal */}
+      <QuickPostItModal
+        isOpen={postItModal.open}
+        locale={locale}
+        defaultDate={postItModal.date}
+        motionProfile={motionProfile}
+        onAddPostIt={onAddPostIt}
+        onClose={() => setPostItModal((s) => ({ ...s, open: false }))}
+      />
     </section>
   );
 }
