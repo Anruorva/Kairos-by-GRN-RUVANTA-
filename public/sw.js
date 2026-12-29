@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kairos-ruvanta-v3';
+const CACHE_NAME = 'kairos-ruvanta-v4';
 const APP_SHELL = [
   './',
   './index.html',

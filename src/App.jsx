@@ -10,7 +10,6 @@ import {
   SlidersHorizontal,
   Search,
   Plus,
-  Sparkles,
 } from 'lucide-react';
 import CalendarView from './views/CalendarView';
 import WeekView from './views/WeekView';
@@ -21,8 +20,7 @@ import ItemModal from './components/ItemModal';
 import CommandPalette from './components/CommandPalette';
 import SettingsModal from './components/SettingsModal';
 import DayWrapUpModal from './components/DayWrapUpModal';
-import GoldenNoteCard from './components/GoldenNoteCard';
-import WorldClockWeatherBar from './components/WorldClockWeatherBar';
+import GoldenNoteTrigger from './components/GoldenNoteCard';
 import {
   buildDefaultVisibleProjects,
   createId,
@@ -73,7 +71,6 @@ export default function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [wrapUpOpen, setWrapUpOpen] = useState(false);
-  const [goldenModalOpen, setGoldenModalOpen] = useState(false);
 
   const importInputRef = useRef(null);
   const toastTimerRef = useRef(null);
@@ -484,13 +481,6 @@ export default function App() {
     }));
   }, []);
 
-  const handleSetMoodForDate = useCallback((dateKey, moodId) => {
-    setState((prev) => ({
-      ...prev,
-      moodByDate: { ...prev.moodByDate, [dateKey]: moodId },
-    }));
-  }, []);
-
   const handleApplyDayTemplate = useCallback(
     (tpl, targetDate) => {
       const generated = tpl.items.map((entry, idx) =>
@@ -793,11 +783,11 @@ export default function App() {
       <LayoutGroup>
         <div className="editorial-canvas min-h-screen flex flex-col lg:flex-row">
           {/* Desktop Left Editorial Sidebar */}
-          <aside className="hidden lg:flex lg:w-[272px] lg:flex-col lg:fixed lg:inset-y-0 bg-[#0B1E42] text-[#F6F4EC] border-r border-white/10 z-30">
+          <aside className="hidden lg:flex lg:w-[252px] lg:flex-col lg:fixed lg:inset-y-0 bg-[#0B1E42] text-[#F6F4EC] border-r border-white/10 z-30">
             {/* Official Brand Header */}
-            <div className="px-5 pt-6 pb-5 border-b border-white/10">
+            <div className="px-5 pt-6 pb-5 border-b border-white/[0.08]">
               <div className="flex items-center gap-3">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#F6F4EC] p-1.5 shadow-sm ring-1 ring-[#E5A93C]/35">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F6F4EC] p-1.5 shadow-sm ring-1 ring-[#E5A93C]/35">
                   <img
                     src="./brand/kairos-mark.png"
                     alt="Kairos ✦"
@@ -806,45 +796,35 @@ export default function App() {
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="font-display text-[15px] font-bold tracking-tight text-white">
+                    <span className="font-display text-[14.5px] font-bold tracking-tight text-white">
                       Kairos <span className="text-[#E5A93C]">✦</span>
                     </span>
-                    <span className="text-white/30 font-light">|</span>
-                    <span className="font-display text-[10px] font-bold tracking-[0.12em] text-white/85 uppercase">
+                    <span className="text-white/25 font-light">|</span>
+                    <span className="font-display text-[9.5px] font-bold tracking-[0.12em] text-white/80 uppercase">
                       GRN RUVANTA®
                     </span>
                   </div>
-                  <p className="mt-0.5 font-serif italic text-[11px] text-[#F6F4EC]/65">
+                  <p className="mt-0.5 font-serif italic text-[11px] text-[#F6F4EC]/55">
                     {t.brandTagline}
                   </p>
                 </div>
               </div>
 
-              {/* Search + New + Language Toggle */}
-              <div className="mt-4 flex items-center gap-1.5">
+              {/* Search + New Record */}
+              <div className="mt-4 flex items-center gap-2">
                 <button
                   id="sidebar-cmd-btn"
                   type="button"
                   onClick={() => setCommandOpen(true)}
-                  className="flex-1 inline-flex items-center justify-between rounded-xl border border-white/15 bg-white/[0.06] px-2.5 py-2 text-xs text-white/75 hover:bg-white/12 hover:text-white transition"
+                  className="flex-1 inline-flex items-center justify-between rounded-xl border border-white/12 bg-white/[0.05] px-3 py-2 text-xs text-white/70 hover:bg-white/10 hover:text-white transition"
                 >
-                  <span className="inline-flex items-center gap-1.5 truncate">
+                  <span className="inline-flex items-center gap-2 truncate">
                     <Search className="h-3.5 w-3.5 text-[#E5A93C] shrink-0" />
                     <span className="truncate">{t.common.search}</span>
                   </span>
-                  <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9.5px] text-white/70">
+                  <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9.5px] text-white/60">
                     ⌘K
                   </kbd>
-                </button>
-
-                <button
-                  id="sidebar-lang-toggle"
-                  type="button"
-                  onClick={toggleLocale}
-                  className="inline-flex h-9 items-center justify-center rounded-xl border border-white/15 bg-white/[0.06] px-2.5 font-display text-[10px] font-bold uppercase tracking-wider text-[#E5A93C] hover:bg-white/15 transition"
-                  title="Switch language ES / EN"
-                >
-                  {locale.toUpperCase()}
                 </button>
 
                 <button
@@ -860,7 +840,7 @@ export default function App() {
             </div>
 
             {/* 5-View Primary Navigation */}
-            <nav aria-label="Main navigation" className="flex-1 px-4 py-4 space-y-1 overflow-y-auto">
+            <nav aria-label="Main navigation" className="flex-1 px-3.5 py-5 space-y-1.5 overflow-y-auto">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeView === item.id;
@@ -873,22 +853,22 @@ export default function App() {
                     className={`group w-full flex items-center justify-between rounded-xl px-3.5 py-2.5 text-left transition-all ${
                       active
                         ? 'bg-[#1554D6] text-white shadow-sm'
-                        : 'text-[#F6F4EC]/75 hover:bg-white/[0.07] hover:text-white'
+                        : 'text-[#F6F4EC]/75 hover:bg-white/[0.06] hover:text-white'
                     }`}
                   >
                     <div className="flex items-center gap-3">
                       <Icon
-                        className={`h-[18px] w-[18px] ${
-                          active ? 'text-[#E5A93C]' : 'text-white/60 group-hover:text-white'
+                        className={`h-[17px] w-[17px] ${
+                          active ? 'text-[#E5A93C]' : 'text-white/55 group-hover:text-white'
                         }`}
                       />
                       <div>
-                        <p className="font-display text-xs font-bold uppercase tracking-[0.1em]">
+                        <p className="font-display text-[11.5px] font-bold uppercase tracking-[0.11em]">
                           {item.label}
                         </p>
                         <p
-                          className={`text-[11px] ${
-                            active ? 'text-white/80' : 'text-white/45'
+                          className={`text-[10.5px] mt-0.5 ${
+                            active ? 'text-white/75' : 'text-white/40'
                           }`}
                         >
                           {item.description}
@@ -901,7 +881,7 @@ export default function App() {
                         className={`rounded-full px-2 py-0.5 font-display text-[10px] font-bold tabular-nums ${
                           active
                             ? 'bg-white/20 text-white'
-                            : 'bg-[#E5A93C]/20 text-[#E5A93C]'
+                            : 'bg-[#E5A93C]/18 text-[#E5A93C]'
                         }`}
                       >
                         {todayPendingCount}
@@ -913,7 +893,7 @@ export default function App() {
                         className={`rounded-full px-2 py-0.5 font-display text-[10px] font-bold tabular-nums ${
                           active
                             ? 'bg-white/20 text-white'
-                            : 'bg-white/10 text-white/75'
+                            : 'bg-white/10 text-white/70'
                         }`}
                       >
                         {state.inbox.length}
@@ -930,32 +910,20 @@ export default function App() {
               })}
             </nav>
 
-            {/* Persistent Unforgettable Gold Foil Note Card (Always Visible in Sidebar) */}
-            <div className="px-3.5 pb-3">
-              <GoldenNoteCard
-                locale={locale}
-                goldenNote={state.goldenNote}
-                onUpdateGoldenNote={handleUpdateGoldenNote}
-                variant="sidebar"
-                onExpand={() => setGoldenModalOpen(true)}
-                motionProfile={motionProfile}
-              />
-            </div>
-
             {focusTimer.isRunning && activeView !== 'focus' && (
-              <div className="mx-4 mb-3 rounded-xl border border-[#E5A93C]/40 bg-[#E5A93C]/12 p-3">
+              <div className="mx-4 mb-3 rounded-xl border border-[#E5A93C]/35 bg-[#E5A93C]/10 px-3.5 py-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="font-display text-[10px] font-bold uppercase tracking-wider text-[#E5A93C]">
+                  <span className="font-display text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#E5A93C]">
                     ✦ {t.common.activeFocus}
                   </span>
-                  <span className="font-display text-sm font-bold tabular-nums text-white">
+                  <span className="font-display text-xs font-bold tabular-nums text-white">
                     {focusTimer.formattedTime}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => navigateTo('focus')}
-                  className="mt-2 w-full rounded-lg bg-white/10 py-1.5 text-[11px] font-medium text-white hover:bg-white/20 transition"
+                  className="mt-2 w-full rounded-lg bg-white/10 py-1.5 text-[11px] font-medium text-white hover:bg-white/15 transition"
                 >
                   {t.common.backToFocus}
                 </button>
@@ -963,12 +931,12 @@ export default function App() {
             )}
 
             {/* Sidebar Footer */}
-            <div className="px-4 py-4 border-t border-white/10 space-y-2.5">
+            <div className="px-4 py-4 border-t border-white/[0.08] space-y-2.5">
               {installPromptEvent && (
                 <button
                   type="button"
                   onClick={handleInstallPwa}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#E5A93C] px-3 py-2 font-display text-[11px] font-bold uppercase tracking-wider text-[#0B1E42] hover:brightness-105 transition"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#E5A93C] px-3 py-2 font-display text-[10.5px] font-bold uppercase tracking-wider text-[#0B1E42] hover:brightness-105 transition"
                 >
                   <Smartphone className="h-3.5 w-3.5" />
                   {t.common.installPwa}
@@ -979,7 +947,7 @@ export default function App() {
                 id="sidebar-settings-btn"
                 type="button"
                 onClick={() => setSettingsOpen(true)}
-                className="w-full inline-flex items-center justify-between rounded-xl border border-white/12 bg-white/[0.06] px-3 py-2 text-xs text-white/85 hover:bg-white/12 hover:text-white transition"
+                className="w-full inline-flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.05] px-3.5 py-2 text-xs text-white/80 hover:bg-white/10 hover:text-white transition"
               >
                 <span className="inline-flex items-center gap-2 truncate">
                   <SlidersHorizontal className="h-3.5 w-3.5 text-[#E5A93C] shrink-0" />
@@ -987,20 +955,20 @@ export default function App() {
                 </span>
               </button>
 
-              <div className="flex items-center justify-between gap-2.5 rounded-xl bg-[#F6F4EC] px-3 py-2.5 shadow-sm">
-                <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-[#F6F4EC] px-3 py-2">
+                <div className="flex items-center gap-2 min-w-0">
                   <img
                     src="./brand/grn-ruvanta-mark.png"
                     alt="GRN Ruvanta"
-                    className="h-6 w-6 shrink-0 object-contain"
+                    className="h-5 w-5 shrink-0 object-contain"
                   />
                   <img
                     src="./brand/grn-ruvanta-wordmark.png"
                     alt="GRN RUVANTA®"
-                    className="h-3.5 w-auto max-w-[140px] object-contain"
+                    className="h-3 w-auto max-w-[132px] object-contain"
                   />
                 </div>
-                <span className="text-xs text-[#E5A93C] font-bold shrink-0">✦</span>
+                <span className="text-[11px] text-[#E5A93C] font-bold shrink-0">✦</span>
               </div>
             </div>
           </aside>
@@ -1035,26 +1003,19 @@ export default function App() {
                       GRN RUVANTA®
                     </span>
                   </div>
-                  <p className="font-serif italic text-[10.5px] text-white/65 leading-tight">
+                  <p className="font-serif italic text-[10.5px] text-white/60 leading-tight">
                     {t.brandTagline}
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
-                {/* Persistent Golden Note Trigger on Mobile */}
-                <button
-                  type="button"
-                  onClick={() => setGoldenModalOpen(true)}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5A93C] bg-[#FFF6DE] px-2 font-display text-[10px] font-bold text-[#0B1E42] shadow-sm"
-                  aria-label={locale === 'en' ? 'Open Golden Note' : 'Abrir Nota Dorada'}
-                  title={locale === 'en' ? 'Golden Note ✦' : 'Nota Dorada ✦'}
-                >
-                  <Sparkles className="h-3.5 w-3.5 text-[#9A6810]" />
-                  <span className="tabular-nums">
-                    {(state.goldenNote?.reminders || []).filter((r) => !r.done).length}
-                  </span>
-                </button>
+                <GoldenNoteTrigger
+                  locale={locale}
+                  goldenNote={state.goldenNote}
+                  onUpdateGoldenNote={handleUpdateGoldenNote}
+                  motionProfile={motionProfile}
+                />
 
                 <button
                   type="button"
@@ -1093,25 +1054,33 @@ export default function App() {
           </header>
 
           {/* Main Workspace Stage */}
-          <main className="flex-1 lg:pl-[272px] pb-24 lg:pb-10">
-            <div className="mx-auto max-w-[1380px] px-4 py-5 sm:px-6 lg:px-9 lg:py-8">
-              {/* Desktop Editorial Utility Strip */}
-              <div className="hidden lg:flex items-center justify-between mb-4 pb-3.5 border-b border-black/[0.07]">
+          <main className="flex-1 lg:pl-[252px] pb-24 lg:pb-12">
+            <div className="mx-auto max-w-[1380px] px-4 py-5 sm:px-6 lg:px-10 lg:py-7">
+              {/* Quiet-Luxury Desktop Top Strip */}
+              <div className="hidden lg:flex items-center justify-between mb-6 pb-3.5 border-b border-black/[0.06]">
                 <div className="flex items-center gap-2.5 text-xs text-ink-muted">
-                  <img src="./brand/kairos-mark.png" alt="Kairos ✦" className="h-6 w-6 object-contain" />
-                  <span className="font-display font-bold uppercase tracking-[0.16em] text-[#0B1E42]">
+                  <img src="./brand/kairos-mark.png" alt="Kairos ✦" className="h-5 w-5 object-contain" />
+                  <span className="font-display text-[11px] font-bold uppercase tracking-[0.16em] text-[#0B1E42]">
                     Kairos <span className="text-[#E5A93C]">✦</span> | GRN RUVANTA®
                   </span>
-                  <span className="text-black/20">·</span>
-                  <span className="font-serif italic">{t.brandTagline}</span>
+                  <span className="text-black/15">·</span>
+                  <span className="font-serif italic text-ink-subtle">{t.brandTagline}</span>
                 </div>
 
                 <div className="flex items-center gap-3 text-xs text-ink-muted">
-                  <div className="inline-flex rounded-full border border-black/10 bg-white p-0.5 shadow-sm">
+                  {/* Minimal Golden Note Icon (Hover Preview + Click Popover) */}
+                  <GoldenNoteTrigger
+                    locale={locale}
+                    goldenNote={state.goldenNote}
+                    onUpdateGoldenNote={handleUpdateGoldenNote}
+                    motionProfile={motionProfile}
+                  />
+
+                  <div className="inline-flex rounded-full border border-black/[0.08] bg-white/80 p-0.5">
                     <button
                       type="button"
                       onClick={() => setState((prev) => ({ ...prev, locale: 'es' }))}
-                      className={`rounded-full px-2.5 py-0.5 font-display text-[10px] font-bold transition ${
+                      className={`rounded-full px-2.5 py-0.5 font-display text-[9.5px] font-bold transition ${
                         locale === 'es' ? 'bg-[#0B1E42] text-[#E5A93C]' : 'text-ink-subtle hover:text-[#0B1E42]'
                       }`}
                     >
@@ -1120,7 +1089,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setState((prev) => ({ ...prev, locale: 'en' }))}
-                      className={`rounded-full px-2.5 py-0.5 font-display text-[10px] font-bold transition ${
+                      className={`rounded-full px-2.5 py-0.5 font-display text-[9.5px] font-bold transition ${
                         locale === 'en' ? 'bg-[#0B1E42] text-[#E5A93C]' : 'text-ink-subtle hover:text-[#0B1E42]'
                       }`}
                     >
@@ -1128,29 +1097,16 @@ export default function App() {
                     </button>
                   </div>
 
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white border border-black/[0.08] px-3 py-1 font-medium text-[#0B1E42] shadow-sm">
-                    <span className="text-[#E5A93C]">✦</span>
-                    {state.focus.completedCount || 0} {t.common.sessions}
-                  </span>
-
-                  <div className="flex items-center gap-1.5 pl-2 border-l border-black/10 opacity-85">
-                    <img src="./brand/grn-ruvanta-mark.png" alt="GRN Ruvanta" className="h-5 w-5 object-contain" />
+                  <div className="flex items-center gap-1.5 pl-2.5 border-l border-black/[0.08] opacity-80">
+                    <img src="./brand/grn-ruvanta-mark.png" alt="GRN Ruvanta" className="h-4 w-4 object-contain" />
                     <img
                       src="./brand/grn-ruvanta-wordmark.png"
                       alt="GRN RUVANTA®"
-                      className="h-3 w-auto object-contain"
+                      className="h-2.5 w-auto object-contain"
                     />
                   </div>
                 </div>
               </div>
-
-              {/* Live Timezone, World Clocks, Live Weather & Current Season Ribbon */}
-              <WorldClockWeatherBar
-                locale={locale}
-                clockWeather={state.clockWeather}
-                hemisphere={state.holidaySettings?.hemisphere || 'north'}
-                onUpdateClockWeather={handleUpdateClockWeather}
-              />
 
               <AnimatePresence mode="wait">
                 <motion.div
@@ -1166,7 +1122,6 @@ export default function App() {
                       userName={state.userName}
                       weekStartsOn={state.weekStartsOn}
                       calendarDensity={state.calendarDensity}
-                      onChangeDensity={(d) => setState((p) => ({ ...p, calendarDensity: d }))}
                       bannerMode={state.bannerMode}
                       customBanners={state.customBanners}
                       categories={state.categories}
@@ -1176,11 +1131,7 @@ export default function App() {
                       onUpdatePostIt={handleUpdatePostIt}
                       onDeletePostIt={handleDeletePostIt}
                       holidaySettings={state.holidaySettings}
-                      onUpdateHolidaySettings={handleUpdateHolidaySettings}
-                      habits={state.habits}
-                      moodByDate={state.moodByDate}
-                      onSetMoodForDate={handleSetMoodForDate}
-                      onToggleHabitDate={handleToggleHabitDate}
+                      clockWeather={state.clockWeather}
                       visibleProjects={state.visibleProjects}
                       onToggleProjectLayer={handleToggleProjectLayer}
                       intention={state.intention}
@@ -1195,7 +1146,6 @@ export default function App() {
                       onSelectFocusItem={handleSelectFocusItem}
                       onOpenFocusView={() => navigateTo('focus')}
                       onOpenWrapUp={() => setWrapUpOpen(true)}
-                      onOpenSettings={() => setSettingsOpen(true)}
                       onVisibleMonthChange={setActiveMonthIndex}
                       focusTimer={focusTimer}
                       motionProfile={motionProfile}
@@ -1379,6 +1329,8 @@ export default function App() {
             onChangeUserName={(name) => setState((p) => ({ ...p, userName: name }))}
             weekStartsOn={state.weekStartsOn}
             onChangeWeekStart={(ws) => setState((p) => ({ ...p, weekStartsOn: ws }))}
+            calendarDensity={state.calendarDensity}
+            onChangeDensity={(d) => setState((p) => ({ ...p, calendarDensity: d }))}
             theme={state.theme}
             onChangeTheme={(th) => setState((p) => ({ ...p, theme: th }))}
             bannerMode={state.bannerMode}
@@ -1402,6 +1354,8 @@ export default function App() {
             }}
             holidaySettings={state.holidaySettings}
             onUpdateHolidaySettings={handleUpdateHolidaySettings}
+            clockWeather={state.clockWeather}
+            onUpdateClockWeather={handleUpdateClockWeather}
             categories={state.categories}
             onAddCategory={handleAddCategory}
             onDeleteCategory={handleDeleteCategory}
@@ -1428,17 +1382,6 @@ export default function App() {
             onMovePendingToTomorrow={handleMovePendingToTomorrow}
             onClose={() => setWrapUpOpen(false)}
           />
-
-          {goldenModalOpen && (
-            <GoldenNoteCard
-              locale={locale}
-              goldenNote={state.goldenNote}
-              onUpdateGoldenNote={handleUpdateGoldenNote}
-              variant="modal"
-              onClose={() => setGoldenModalOpen(false)}
-              motionProfile={motionProfile}
-            />
-          )}
 
           {/* Floating Toast */}
           <AnimatePresence>

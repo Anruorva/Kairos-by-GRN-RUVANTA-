@@ -8,18 +8,18 @@
 const WEATHER_CACHE_KEY = 'kairos_weather_cache_v1';
 
 export const WORLD_CLOCK_PRESETS = [
-  { id: 'mx-cdmx', labelEs: 'Ciudad de México', labelEn: 'Mexico City', tz: 'America/Mexico_City', flag: '🇲🇽' },
-  { id: 'mx-mty', labelEs: 'Monterrey', labelEn: 'Monterrey', tz: 'America/Monterrey', flag: '🇲🇽' },
-  { id: 'mx-tij', labelEs: 'Tijuana', labelEn: 'Tijuana', tz: 'America/Tijuana', flag: '🇲🇽' },
-  { id: 'us-ny', labelEs: 'Nueva York', labelEn: 'New York', tz: 'America/New_York', flag: '🇺🇸' },
-  { id: 'us-la', labelEs: 'Los Ángeles', labelEn: 'Los Angeles', tz: 'America/Los_Angeles', flag: '🇺🇸' },
-  { id: 'es-mad', labelEs: 'Madrid', labelEn: 'Madrid', tz: 'Europe/Madrid', flag: '🇪🇸' },
-  { id: 'uk-lon', labelEs: 'Londres', labelEn: 'London', tz: 'Europe/London', flag: '🇬🇧' },
-  { id: 'co-bog', labelEs: 'Bogotá', labelEn: 'Bogotá', tz: 'America/Bogota', flag: '🇨🇴' },
-  { id: 'ar-bue', labelEs: 'Buenos Aires', labelEn: 'Buenos Aires', tz: 'America/Argentina/Buenos_Aires', flag: '🇦🇷' },
-  { id: 'cl-scl', labelEs: 'Santiago', labelEn: 'Santiago', tz: 'America/Santiago', flag: '🇨🇱' },
-  { id: 'jp-tyo', labelEs: 'Tokio', labelEn: 'Tokyo', tz: 'Asia/Tokyo', flag: '🇯🇵' },
-  { id: 'fr-par', labelEs: 'París', labelEn: 'Paris', tz: 'Europe/Paris', flag: '🇫🇷' },
+  { id: 'mx-cdmx', code: 'CDMX', labelEs: 'Ciudad de México', labelEn: 'Mexico City', tz: 'America/Mexico_City', flag: '🇲🇽' },
+  { id: 'mx-mty', code: 'MTY', labelEs: 'Monterrey', labelEn: 'Monterrey', tz: 'America/Monterrey', flag: '🇲🇽' },
+  { id: 'mx-tij', code: 'TIJ', labelEs: 'Tijuana', labelEn: 'Tijuana', tz: 'America/Tijuana', flag: '🇲🇽' },
+  { id: 'us-ny', code: 'NYC', labelEs: 'Nueva York', labelEn: 'New York', tz: 'America/New_York', flag: '🇺🇸' },
+  { id: 'us-la', code: 'LA', labelEs: 'Los Ángeles', labelEn: 'Los Angeles', tz: 'America/Los_Angeles', flag: '🇺🇸' },
+  { id: 'es-mad', code: 'MAD', labelEs: 'Madrid', labelEn: 'Madrid', tz: 'Europe/Madrid', flag: '🇪🇸' },
+  { id: 'uk-lon', code: 'LON', labelEs: 'Londres', labelEn: 'London', tz: 'Europe/London', flag: '🇬🇧' },
+  { id: 'co-bog', code: 'BOG', labelEs: 'Bogotá', labelEn: 'Bogotá', tz: 'America/Bogota', flag: '🇨🇴' },
+  { id: 'ar-bue', code: 'BUE', labelEs: 'Buenos Aires', labelEn: 'Buenos Aires', tz: 'America/Argentina/Buenos_Aires', flag: '🇦🇷' },
+  { id: 'cl-scl', code: 'SCL', labelEs: 'Santiago', labelEn: 'Santiago', tz: 'America/Santiago', flag: '🇨🇱' },
+  { id: 'jp-tyo', code: 'TYO', labelEs: 'Tokio', labelEn: 'Tokyo', tz: 'Asia/Tokyo', flag: '🇯🇵' },
+  { id: 'fr-par', code: 'PAR', labelEs: 'París', labelEn: 'Paris', tz: 'Europe/Paris', flag: '🇫🇷' },
 ];
 
 export const WEATHER_CITY_PRESETS = [
