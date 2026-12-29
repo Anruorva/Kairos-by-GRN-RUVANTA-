@@ -16,12 +16,14 @@ import {
   Trash2,
   CalendarCheck,
   User,
+  Flag,
 } from 'lucide-react';
 import { MOTION_INTENSITIES } from '../lib/motion';
 import {
   CATEGORY_COLOR_SWATCHES,
   THEME_PRESETS,
 } from '../lib/planner';
+import { HOLIDAY_COUNTRIES } from '../lib/holidays';
 import { getCopy } from '../lib/i18n';
 import { getMonthNames } from '../utils/dates';
 
@@ -41,6 +43,8 @@ export default function SettingsModal({
   customBanners = {},
   onSetCustomBanner,
   onClearCustomBanner,
+  holidaySettings,
+  onUpdateHolidaySettings,
   categories = [],
   onAddCategory,
   onDeleteCategory,
@@ -292,6 +296,123 @@ export default function SettingsModal({
                   })}
                 </div>
               </section>
+
+              {/* 2.5 Multi-Country Holidays, Semana Santa & Seasons */}
+              {holidaySettings && onUpdateHolidaySettings && (
+                <section className="space-y-3 pt-4 border-t border-black/[0.08]">
+                  <div className="flex items-center gap-2">
+                    <Flag className="h-4 w-4 text-[#1554D6]" />
+                    <h3 className="font-display text-xs font-bold uppercase tracking-[0.14em] text-[#0B1E42]">
+                      {locale === 'en'
+                        ? 'Holidays, Holy Week & Seasons'
+                        : 'Festivos, Semana Santa y Estaciones'}
+                    </h3>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {HOLIDAY_COUNTRIES.map((c) => {
+                      const active = (holidaySettings.countries || ['MX']).includes(c.id);
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            const list = holidaySettings.countries || ['MX'];
+                            const next = active
+                              ? list.length > 1
+                                ? list.filter((x) => x !== c.id)
+                                : list
+                              : [...list, c.id];
+                            onUpdateHolidaySettings({ countries: next });
+                          }}
+                          className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                            active
+                              ? 'bg-[#0B1E42] text-white shadow-sm'
+                              : 'bg-[#FAF9F4] border border-black/10 text-ink-muted hover:text-[#0B1E42]'
+                          }`}
+                        >
+                          {c.flag} {locale === 'en' ? c.labelEn : c.labelEs}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateHolidaySettings({
+                          includeObservances: !holidaySettings.includeObservances,
+                        })
+                      }
+                      className={`rounded-xl px-3 py-1.5 text-xs font-medium transition ${
+                        holidaySettings.includeObservances
+                          ? 'bg-[#FFF5DC] border border-[#E5A93C]/50 text-[#7D5107]'
+                          : 'bg-[#FAF9F4] border border-black/10 text-ink-subtle'
+                      }`}
+                    >
+                      ✦ {locale === 'en' ? 'Cultural / Non-statutory' : 'No de ley y culturales'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateHolidaySettings({
+                          includeLiturgical: !holidaySettings.includeLiturgical,
+                        })
+                      }
+                      className={`rounded-xl px-3 py-1.5 text-xs font-medium transition ${
+                        holidaySettings.includeLiturgical
+                          ? 'bg-[#EEF4FF] border border-[#1554D6]/30 text-[#0B1E42]'
+                          : 'bg-[#FAF9F4] border border-black/10 text-ink-subtle'
+                      }`}
+                    >
+                      ✝ {locale === 'en' ? 'Holy Week & Ash Wed' : 'Semana Santa y Miércoles de Ceniza'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateHolidaySettings({
+                          includeSeasons: !holidaySettings.includeSeasons,
+                        })
+                      }
+                      className={`rounded-xl px-3 py-1.5 text-xs font-medium transition ${
+                        holidaySettings.includeSeasons
+                          ? 'bg-[#E6F4F0] border border-[#2E7D6B]/30 text-[#1D5B4C]'
+                          : 'bg-[#FAF9F4] border border-black/10 text-ink-subtle'
+                      }`}
+                    >
+                      🌿 {locale === 'en' ? 'Seasons' : 'Estaciones del año'}
+                    </button>
+
+                    <div className="inline-flex rounded-xl border border-black/10 bg-[#FAF9F4] p-0.5 ml-auto">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateHolidaySettings({ hemisphere: 'north' })}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                          holidaySettings.hemisphere !== 'south'
+                            ? 'bg-[#0B1E42] text-white'
+                            : 'text-ink-muted'
+                        }`}
+                      >
+                        {locale === 'en' ? 'North' : 'Norte'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateHolidaySettings({ hemisphere: 'south' })}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                          holidaySettings.hemisphere === 'south'
+                            ? 'bg-[#0B1E42] text-white'
+                            : 'text-ink-muted'
+                        }`}
+                      >
+                        {locale === 'en' ? 'South' : 'Sur'}
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              )}
 
               {/* 3. Monthly Calendar Header Artwork */}
               <section className="space-y-3 pt-4 border-t border-black/[0.08]">

@@ -10,6 +10,7 @@ import {
   SlidersHorizontal,
   Search,
   Plus,
+  Sparkles,
 } from 'lucide-react';
 import CalendarView from './views/CalendarView';
 import WeekView from './views/WeekView';
@@ -20,6 +21,8 @@ import ItemModal from './components/ItemModal';
 import CommandPalette from './components/CommandPalette';
 import SettingsModal from './components/SettingsModal';
 import DayWrapUpModal from './components/DayWrapUpModal';
+import GoldenNoteCard from './components/GoldenNoteCard';
+import WorldClockWeatherBar from './components/WorldClockWeatherBar';
 import {
   buildDefaultVisibleProjects,
   createId,
@@ -70,6 +73,7 @@ export default function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [wrapUpOpen, setWrapUpOpen] = useState(false);
+  const [goldenModalOpen, setGoldenModalOpen] = useState(false);
 
   const importInputRef = useRef(null);
   const toastTimerRef = useRef(null);
@@ -558,6 +562,69 @@ export default function App() {
     }));
   }, []);
 
+  // --- Post-its, Golden Note, Holidays & Clock/Weather Handlers ---
+  const handleAddPostIt = useCallback(
+    ({ date, text, tone = 'gold-foil' }) => {
+      const tilts = [-1.4, -0.7, 0.8, 1.3, -1.0];
+      const tilt = tilts[Math.floor(Math.random() * tilts.length)];
+      setState((prev) => ({
+        ...prev,
+        postIts: [
+          {
+            id: createId('postit'),
+            date: date || toDateKey(new Date()),
+            text,
+            tone,
+            tilt,
+            createdAt: new Date().toISOString(),
+          },
+          ...(prev.postIts || []),
+        ],
+      }));
+      showToast(locale === 'en' ? '✦ Post-it stuck to calendar.' : '✦ Post-it pegado en el calendario.');
+    },
+    [locale, showToast]
+  );
+
+  const handleUpdatePostIt = useCallback((id, patch) => {
+    setState((prev) => ({
+      ...prev,
+      postIts: (prev.postIts || []).map((p) => (p.id === id ? { ...p, ...patch } : p)),
+    }));
+  }, []);
+
+  const handleDeletePostIt = useCallback((id) => {
+    setState((prev) => ({
+      ...prev,
+      postIts: (prev.postIts || []).filter((p) => p.id !== id),
+    }));
+  }, []);
+
+  const handleUpdateGoldenNote = useCallback((patch) => {
+    setState((prev) => ({
+      ...prev,
+      goldenNote: {
+        ...prev.goldenNote,
+        ...patch,
+        updatedAt: new Date().toISOString(),
+      },
+    }));
+  }, []);
+
+  const handleUpdateHolidaySettings = useCallback((patch) => {
+    setState((prev) => ({
+      ...prev,
+      holidaySettings: { ...prev.holidaySettings, ...patch },
+    }));
+  }, []);
+
+  const handleUpdateClockWeather = useCallback((patch) => {
+    setState((prev) => ({
+      ...prev,
+      clockWeather: { ...prev.clockWeather, ...patch },
+    }));
+  }, []);
+
   // --- Persistent Focus Timer ---
   const handlePatchFocus = useCallback((patch) => {
     setState((prev) => ({
@@ -863,6 +930,18 @@ export default function App() {
               })}
             </nav>
 
+            {/* Persistent Unforgettable Gold Foil Note Card (Always Visible in Sidebar) */}
+            <div className="px-3.5 pb-3">
+              <GoldenNoteCard
+                locale={locale}
+                goldenNote={state.goldenNote}
+                onUpdateGoldenNote={handleUpdateGoldenNote}
+                variant="sidebar"
+                onExpand={() => setGoldenModalOpen(true)}
+                motionProfile={motionProfile}
+              />
+            </div>
+
             {focusTimer.isRunning && activeView !== 'focus' && (
               <div className="mx-4 mb-3 rounded-xl border border-[#E5A93C]/40 bg-[#E5A93C]/12 p-3">
                 <div className="flex items-center justify-between">
@@ -963,6 +1042,20 @@ export default function App() {
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
+                {/* Persistent Golden Note Trigger on Mobile */}
+                <button
+                  type="button"
+                  onClick={() => setGoldenModalOpen(true)}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5A93C] bg-[#FFF6DE] px-2 font-display text-[10px] font-bold text-[#0B1E42] shadow-sm"
+                  aria-label={locale === 'en' ? 'Open Golden Note' : 'Abrir Nota Dorada'}
+                  title={locale === 'en' ? 'Golden Note ✦' : 'Nota Dorada ✦'}
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-[#9A6810]" />
+                  <span className="tabular-nums">
+                    {(state.goldenNote?.reminders || []).filter((r) => !r.done).length}
+                  </span>
+                </button>
+
                 <button
                   type="button"
                   onClick={toggleLocale}
@@ -1003,7 +1096,7 @@ export default function App() {
           <main className="flex-1 lg:pl-[272px] pb-24 lg:pb-10">
             <div className="mx-auto max-w-[1380px] px-4 py-5 sm:px-6 lg:px-9 lg:py-8">
               {/* Desktop Editorial Utility Strip */}
-              <div className="hidden lg:flex items-center justify-between mb-6 pb-4 border-b border-black/[0.07]">
+              <div className="hidden lg:flex items-center justify-between mb-4 pb-3.5 border-b border-black/[0.07]">
                 <div className="flex items-center gap-2.5 text-xs text-ink-muted">
                   <img src="./brand/kairos-mark.png" alt="Kairos ✦" className="h-6 w-6 object-contain" />
                   <span className="font-display font-bold uppercase tracking-[0.16em] text-[#0B1E42]">
@@ -1051,6 +1144,14 @@ export default function App() {
                 </div>
               </div>
 
+              {/* Live Timezone, World Clocks, Live Weather & Current Season Ribbon */}
+              <WorldClockWeatherBar
+                locale={locale}
+                clockWeather={state.clockWeather}
+                hemisphere={state.holidaySettings?.hemisphere || 'north'}
+                onUpdateClockWeather={handleUpdateClockWeather}
+              />
+
               <AnimatePresence mode="wait">
                 <motion.div
                   key={activeView}
@@ -1070,6 +1171,12 @@ export default function App() {
                       customBanners={state.customBanners}
                       categories={state.categories}
                       items={state.items}
+                      postIts={state.postIts}
+                      onAddPostIt={handleAddPostIt}
+                      onUpdatePostIt={handleUpdatePostIt}
+                      onDeletePostIt={handleDeletePostIt}
+                      holidaySettings={state.holidaySettings}
+                      onUpdateHolidaySettings={handleUpdateHolidaySettings}
                       habits={state.habits}
                       moodByDate={state.moodByDate}
                       onSetMoodForDate={handleSetMoodForDate}
@@ -1293,6 +1400,8 @@ export default function App() {
                 return { ...p, customBanners: next };
               });
             }}
+            holidaySettings={state.holidaySettings}
+            onUpdateHolidaySettings={handleUpdateHolidaySettings}
             categories={state.categories}
             onAddCategory={handleAddCategory}
             onDeleteCategory={handleDeleteCategory}
@@ -1319,6 +1428,17 @@ export default function App() {
             onMovePendingToTomorrow={handleMovePendingToTomorrow}
             onClose={() => setWrapUpOpen(false)}
           />
+
+          {goldenModalOpen && (
+            <GoldenNoteCard
+              locale={locale}
+              goldenNote={state.goldenNote}
+              onUpdateGoldenNote={handleUpdateGoldenNote}
+              variant="modal"
+              onClose={() => setGoldenModalOpen(false)}
+              motionProfile={motionProfile}
+            />
+          )}
 
           {/* Floating Toast */}
           <AnimatePresence>

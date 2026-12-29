@@ -116,7 +116,7 @@ function normalizeState(raw) {
   return {
     ...fallback,
     ...raw,
-    version: 3,
+    version: 4,
     locale: raw.locale === 'en' ? 'en' : 'es',
     theme: ['editorial', 'midnight', 'ivory', 'terracotta'].includes(raw.theme)
       ? raw.theme
@@ -129,6 +129,42 @@ function normalizeState(raw) {
     userName: typeof raw.userName === 'string' ? raw.userName : '',
     categories,
     items: sanitizedItems,
+    postIts: Array.isArray(raw.postIts) ? raw.postIts : fallback.postIts,
+    goldenNote:
+      raw.goldenNote && typeof raw.goldenNote === 'object'
+        ? {
+            ...fallback.goldenNote,
+            ...raw.goldenNote,
+            reminders: Array.isArray(raw.goldenNote.reminders)
+              ? raw.goldenNote.reminders
+              : fallback.goldenNote.reminders,
+          }
+        : fallback.goldenNote,
+    holidaySettings:
+      raw.holidaySettings && typeof raw.holidaySettings === 'object'
+        ? {
+            ...fallback.holidaySettings,
+            ...raw.holidaySettings,
+            countries:
+              Array.isArray(raw.holidaySettings.countries) && raw.holidaySettings.countries.length > 0
+                ? raw.holidaySettings.countries
+                : fallback.holidaySettings.countries,
+          }
+        : fallback.holidaySettings,
+    clockWeather:
+      raw.clockWeather && typeof raw.clockWeather === 'object'
+        ? {
+            ...fallback.clockWeather,
+            ...raw.clockWeather,
+            clocks: Array.isArray(raw.clockWeather.clocks)
+              ? raw.clockWeather.clocks
+              : fallback.clockWeather.clocks,
+            weatherCity:
+              raw.clockWeather.weatherCity && typeof raw.clockWeather.weatherCity === 'object'
+                ? raw.clockWeather.weatherCity
+                : fallback.clockWeather.weatherCity,
+          }
+        : fallback.clockWeather,
     habits: Array.isArray(raw.habits) ? raw.habits : fallback.habits,
     inbox: Array.isArray(raw.inbox) ? raw.inbox : fallback.inbox,
     countdowns: Array.isArray(raw.countdowns) ? raw.countdowns : fallback.countdowns,
